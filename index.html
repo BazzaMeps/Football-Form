@@ -2141,6 +2141,13 @@
             <details id="bhHlMarketsWrap" class="hidden" style="margin-top:8px;font-size:12px;color:var(--muted);"><summary style="cursor:pointer;">Markets Highlightly returned for this match (<span id="bhHlMarketsCount">0</span>)</summary><div style="margin-top:6px;"><button type="button" class="plh-mini-btn" onclick="hlCopyRawOdds(this)">📋 Copy raw odds data</button></div><div id="bhHlMarkets" style="margin-top:6px;line-height:1.6;"></div></details>
           </div>
 
+          <!-- First to score & Asian handicap -->
+          <div class="bh-odds-section" id="bhGmSection">
+            <div class="bh-odds-title">⚽ First to score &amp; Asian handicap</div>
+            <div class="bh-odds-sub">From the same Poisson model as the match result above. Asian handicap is settled properly: a whole line (e.g. −1) refunds your stake on an exact one-goal win, and a quarter line (e.g. −0.75) splits the stake between the two lines either side. Highlightly fills these too when it has them.</div>
+            <div class="timing-table-wrap"><table class="plh-table bh-cc-table" id="bhGmTable"></table></div>
+          </div>
+
           <!-- EV ranked table -->
           <div class="bh-ev-section">
             <div class="bh-ev-title">📊 EV ranked results</div>
@@ -7784,6 +7791,99 @@ async function fetchHighlightlyOddsAndPredictions(){
   }
 }
 
+// ── Betting Hub: first team to score & Asian handicap ──────────────────
+// Both come from the prediction's expected goals (lh, la), on a 0–10 scoreline grid with the same
+// Dixon-Coles tweak the chosen mode uses.
+// First to score: no goal = the 0–0 chance; otherwise split by each side's share of the expected
+// goals (goals arriving at steady rates, so whoever scores more often is more likely to score first).
+let _bhGmMatch="",_bhGmHl={ah:{},ftts:null};
+function bhGoalGrid(pred){
+  const N=10,useDC=/dixon|-dc/.test(pred.modeLabel||""),g=[];let t=0;
+  for(let i=0;i<=N;i++){g.push([]);for(let j=0;j<=N;j++){let p=poisson(pred.lh,i)*poisson(pred.la,j);if(useDC)p*=dcTau(i,j,pred.lh,pred.la);p=Math.max(0,p);g[i].push(p);t+=p;}}
+  return g.map(r=>r.map(p=>p/t));
+}
+// Home handicap h: returns [{w,p,l}] for each half of the stake (one entry, or two for quarter lines)
+function bhAhParts(grid,h){
+  const q=Math.round(h*4)%2!==0;   // quarter line (…25 / …75)
+  const subs=q?[h-0.25,h+0.25]:[h];
+  return subs.map(x=>{let w=0,pu=0,l=0;grid.forEach((r,i)=>r.forEach((p,j)=>{const e=i-j+x;if(e>1e-9)w+=p;else if(e<-1e-9)l+=p;else pu+=p;}));return{w,p:pu,l};});
+}
+const bhAhEv=(parts,o,side)=>parts.reduce((a,x)=>a+(side==="H"?x.w*(o-1)-x.l:x.l*(o-1)-x.w),0)/parts.length;
+const bhAhFair=(parts,side)=>{const W=parts.reduce((a,x)=>a+(side==="H"?x.w:x.l),0),L=parts.reduce((a,x)=>a+(side==="H"?x.l:x.w),0);return W>0?(W+L)/W:Infinity;};
+const bhAhFmt=x=>x===0?"0":(x>0?"+":"−")+Math.abs(x).toFixed(2).replace(/0$/,"").replace(/\.0$/,"");
+const BH_AH_LINES=[];for(let x=-3;x<=3.001;x+=0.25)BH_AH_LINES.push(Math.round(x*4)/4);
+function bhGmBuild(h,a,pred){
+  const tb=document.getElementById("bhGmTable");if(!tb)return;
+  const grid=bhGoalGrid(pred);
+  // start on the most even line: the one where both sides' fair odds are closest
+  const hlLines=Object.keys(_bhGmHl.ah).map(Number);
+  const pool=hlLines.length?hlLines:BH_AH_LINES;
+  const start=pool.reduce((best,x)=>{const P=bhAhParts(grid,x),d=Math.abs(Math.log(bhAhFair(P,"H")/bhAhFair(P,"A")));return d<best.d?{x,d}:best;},{x:0,d:Infinity}).x;
+  const lines=[...new Set([...BH_AH_LINES,...hlLines])].sort((x,y)=>x-y);
+  const inp=(id)=>`<input type="number" min="1.01" step="0.01" id="${id}" placeholder="—" oninput="renderBettingHub()">`;
+  tb.innerHTML=`<thead><tr><th style="text-align:left;">Market</th><th>Model</th><th>${esc(h)}</th><th>No goal</th><th>${esc(a)}</th></tr></thead><tbody>
+    <tr><td class="t">First team to score</td><td id="bhGmFttsProb">–</td><td>${inp("bhGmFttsH")}</td><td>${inp("bhGmFttsN")}</td><td>${inp("bhGmFttsA")}</td></tr>
+    </tbody><thead><tr><th style="text-align:left;">Asian handicap</th><th>Model win / push / lose</th><th>${esc(h)}</th><th></th><th>${esc(a)}</th></tr></thead><tbody>
+    <tr><td class="t"><select id="bhGmAhLine" onchange="bhGmLineChange()">${lines.map(x=>`<option value="${x}"${x===start?" selected":""}>${esc(h)} ${bhAhFmt(x)} · ${esc(a)} ${bhAhFmt(-x)}</option>`).join("")}</select></td>
+      <td id="bhGmAhProb">–</td><td>${inp("bhGmAhH")}</td><td></td><td>${inp("bhGmAhA")}</td></tr></tbody>`;
+  if(_bhGmHl.ftts){const f=_bhGmHl.ftts;[["bhGmFttsH",f.H],["bhGmFttsN",f.N],["bhGmFttsA",f.A]].forEach(([id,v])=>{if(v)document.getElementById(id).value=v;});}
+  bhGmFillAh();
+}
+function bhGmFillAh(){
+  const sel=document.getElementById("bhGmAhLine");if(!sel)return;
+  const v=_bhGmHl.ah[+sel.value];
+  document.getElementById("bhGmAhH").value=v&&v.H?v.H:"";
+  document.getElementById("bhGmAhA").value=v&&v.A?v.A:"";
+}
+function bhGmLineChange(){bhGmFillAh();renderBettingHub();}
+function bhGmMarkets(h,a,pred){
+  const sec=document.getElementById("bhGmSection");if(!sec)return[];
+  if(!pred){sec.style.display="none";return[];}
+  sec.style.display="";
+  const id=h+"|"+a;
+  if(_bhGmMatch!==id||!document.getElementById("bhGmAhLine")){_bhGmMatch=id;bhGmBuild(h,a,pred);}
+  const grid=bhGoalGrid(pred),p0=grid[0][0],tot=pred.lh+pred.la||1,pH=(1-p0)*pred.lh/tot,pA=(1-p0)*pred.la/tot;
+  const pct=x=>(100*x).toFixed(0)+"%",fair=x=>x>0.001?(1/x).toFixed(2):"–";
+  document.getElementById("bhGmFttsProb").innerHTML=`${pct(pH)} · ${pct(p0)} · ${pct(pA)}<span class="pm">fair ${fair(pH)} · ${fair(p0)} · ${fair(pA)}</span>`;
+  const line=+document.getElementById("bhGmAhLine").value,parts=bhAhParts(grid,line);
+  const avg=k=>parts.reduce((s,x)=>s+x[k],0)/parts.length,W=avg("w"),P=avg("p"),L=avg("l");
+  const half=parts.length>1?` <span class="pm">quarter line: half the stake on ${bhAhFmt(line-0.25)}, half on ${bhAhFmt(line+0.25)}</span>`:"";
+  document.getElementById("bhGmAhProb").innerHTML=`${pct(W)} / ${pct(P)} / ${pct(L)}<span class="pm">fair ${bhAhFair(parts,"H").toFixed(2)} · ${bhAhFair(parts,"A").toFixed(2)}</span>${half}`;
+  return[
+    {key:"fttsH",label:`${h} to score first`,prob:pH,oddsId:"bhGmFttsH"},
+    {key:"fttsN",label:"No goalscorer (0–0)",prob:p0,oddsId:"bhGmFttsN"},
+    {key:"fttsA",label:`${a} to score first`,prob:pA,oddsId:"bhGmFttsA"},
+    {key:"ahH",label:`${h} ${bhAhFmt(line)} (Asian)`,prob:null,evFn:o=>bhAhEv(parts,o,"H"),oddsId:"bhGmAhH"},
+    {key:"ahA",label:`${a} ${bhAhFmt(-line)} (Asian)`,prob:null,evFn:o=>bhAhEv(parts,o,"A"),oddsId:"bhGmAhA"}
+  ];
+}
+// Highlightly: "First Team To Score" (Home / Away / No goal) and "Asian Handicap -0.75/+0.75"
+// (the first number is the home line; values Home / Away). Corner, card and half-time versions skipped.
+function bhGmReadHighlightly(markets){
+  _bhGmHl={ah:{},ftts:null};let n=0;
+  const lc=x=>String(x||"").toLowerCase();
+  markets.forEach(m=>{
+    const nm=lc(m.market);
+    if(/corner|card|booking|half|1st|2nd|minute|player/.test(nm))return;
+    if(/first team to score|team to score first|first goal/.test(nm)){
+      const f={};m.values.forEach(v=>{const x=lc(v.value);if(/^(home|1)\b/.test(x))f.H=v.odd;else if(/^(away|2)\b/.test(x))f.A=v.odd;else if(/no goal|none|draw|^x$/.test(x))f.N=v.odd;});
+      if(f.H||f.A||f.N){_bhGmHl.ftts=f;n+=Object.keys(f).length;}return;
+    }
+    if(/asian handicap/.test(nm)){
+      const mm=nm.match(/([+-]?\d+(?:\.\d+)?)\s*\/\s*[+-]?\d+(?:\.\d+)?/);
+      m.values.forEach(v=>{
+        const x=lc(v.value),side=/^(home|1)\b/.test(x)?"H":/^(away|2)\b/.test(x)?"A":null;if(!side)return;
+        let hl=mm?parseFloat(mm[1]):null;
+        if(hl===null){const vm=x.match(/([+-]?\d+(?:\.\d+)?)/);if(!vm)return;hl=parseFloat(vm[1]);if(side==="A")hl=-hl;}
+        hl=Math.round(hl*4)/4;if(Math.abs(hl)>5)return;
+        (_bhGmHl.ah[hl]||(_bhGmHl.ah[hl]={}))[side]=v.odd;n++;
+      });
+    }
+  });
+  _bhGmMatch="";
+  return n;
+}
+
 // ── Highlightly odds: one set of prices per bookmaker ──────────────────
 // Highlightly sends every bookmaker's prices for the match. v23: before, the app read the list as
 // one bookmaker: 1X2 / over 2.5 / BTTS came from the first block while cards & corners were
@@ -7855,6 +7955,7 @@ function hlApplyBook(){
   set("bhOddsO25",findValue(findMarket("Total Goals 2.5","Over/Under 2.5","Goals Over/Under 2.5"),"Over","Over 2.5"));
   set("bhOddsBtts",findValue(findMarket("Both Teams To Score","Both Teams Score","BTTS"),"Yes"));
   filled+=bhCcReadHighlightly(markets,_hlTeams.home,_hlTeams.away);
+  filled+=bhGmReadHighlightly(markets);
   [["bhOddsHome","vfHomeOdds"],["bhOddsDraw","vfDrawOdds"],["bhOddsAway","vfAwayOdds"]].forEach(([bhId,vfId])=>{
     const bhEl=document.getElementById(bhId),vfEl=document.getElementById(vfId);if(bhEl&&vfEl)vfEl.value=bhEl.value;});
   // note: margin of the 1X2 prices in use, and where best prices came from
@@ -8068,6 +8169,7 @@ function renderBettingHub(){
     { key:"o25",   label: "Over 2.5 Goals",     prob: pred ? pred.over25   : null, oddsId:"bhOddsO25"  },
     { key:"btts",  label: "BTTS (Yes)",          prob: pred ? pred.btts     : null, oddsId:"bhOddsBtts" },
     ...bhCcMarkets(homeTeam,awayTeam),
+    ...bhGmMarkets(homeTeam,awayTeam,pred),
   ];
 
   // Calculate EV for each market with odds entered
@@ -8075,10 +8177,12 @@ function renderBettingHub(){
     const oddsEl = document.getElementById(m.oddsId);
     const oddsVal = oddsEl ? parseFloat(oddsEl.value) : NaN;
     const validOdds = !isNaN(oddsVal) && oddsVal > 1.0;
-    const prob = m.prob; // already 0–1
-    const ev = (validOdds && prob !== null) ? (prob * oddsVal) - 1 : null;
+    // A market with pushes (Asian handicap) supplies its own EV; its "model %" is then the win chance
+    // that would give the same EV at these odds, so the edge and staking columns stay consistent.
+    const ev = !validOdds ? null : m.evFn ? m.evFn(oddsVal) : (m.prob !== null ? (m.prob * oddsVal) - 1 : null);
+    const prob = (m.evFn && ev !== null) ? (ev + 1) / oddsVal : m.prob; // already 0–1
     const impliedProb = validOdds ? (1 / oddsVal) : null;
-    return { ...m, oddsVal: validOdds ? oddsVal : null, ev, impliedProb };
+    return { ...m, prob, oddsVal: validOdds ? oddsVal : null, ev, impliedProb };
   }).filter(m => m.ev !== null);  // only show markets with odds entered
 
   // Sort by EV descending
