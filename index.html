@@ -2085,6 +2085,11 @@
               <button onclick="fetchHighlightlyOddsAndPredictions()" style="padding:8px 14px;font-size:13px;background:rgba(74,222,128,0.15);border:1px solid rgba(74,222,128,0.3);border-radius:6px;color:#86efac;cursor:pointer;">&#x1F3AF; Fetch odds &amp; predictions</button>
             </div>
             <div id="hlStatus" style="font-size:12px;color:var(--muted);margin-top:8px;"></div>
+            <div id="hlBookWrap" class="hidden" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:12px;color:var(--muted);">
+              <label for="hlBook">Use prices from:</label>
+              <select id="hlBook" onchange="hlApplyBook()" style="width:auto;padding:5px 8px;font-size:12px;"></select>
+              <span id="hlBookNote"></span>
+            </div>
             <div id="hlPredictionCompare" class="hidden" style="margin-top:10px;padding:10px;background:rgba(255,255,255,0.03);border-radius:8px;font-size:13px;"></div>
             <div id="hlNameFix" class="hidden" style="margin-top:10px;padding:12px;background:rgba(251,191,36,0.07);border:1px solid rgba(251,191,36,0.28);border-radius:8px;font-size:13px;"></div>
             <details id="hlOverridesWrap" class="hidden" style="margin-top:10px;font-size:12px;color:var(--muted);"><summary style="cursor:pointer;">Saved team-name fixes (<span id="hlOverridesCount">0</span>)</summary><div id="hlOverridesList" style="margin-top:6px;"></div></details>
@@ -2133,7 +2138,7 @@
             <div class="bh-odds-title">🟨⛳ Cards &amp; corners</div>
             <div class="bh-odds-sub">Pick a line and type the bookie's over and/or under odds. Chances come from the Expected cards and Expected corners panels in Analysis. Each line starts nearest the model's figure; lines Highlightly returns fill in by themselves.</div>
             <div class="timing-table-wrap"><table class="plh-table bh-cc-table" id="bhCcTable"></table></div>
-            <details id="bhHlMarketsWrap" class="hidden" style="margin-top:8px;font-size:12px;color:var(--muted);"><summary style="cursor:pointer;">Markets Highlightly returned for this match (<span id="bhHlMarketsCount">0</span>)</summary><div id="bhHlMarkets" style="margin-top:6px;line-height:1.6;"></div></details>
+            <details id="bhHlMarketsWrap" class="hidden" style="margin-top:8px;font-size:12px;color:var(--muted);"><summary style="cursor:pointer;">Markets Highlightly returned for this match (<span id="bhHlMarketsCount">0</span>)</summary><div style="margin-top:6px;"><button type="button" class="plh-mini-btn" onclick="hlCopyRawOdds(this)">📋 Copy raw odds data</button></div><div id="bhHlMarkets" style="margin-top:6px;line-height:1.6;"></div></details>
           </div>
 
           <!-- EV ranked table -->
@@ -7756,36 +7761,14 @@ async function fetchHighlightlyOddsAndPredictions(){
     }
 
     // ── Odds ──
-    let oddsFilled = 0;
     if(oddsRes.status === "fulfilled"){
-      const oddsData = (oddsRes.value.data || oddsRes.value || [])[0];
-      const markets = oddsData?.odds || [];
-      const findMarket = (name)=>markets.find(m=>m.market===name);
-      const findValue = (market,valueName)=>market?.values?.find(v=>v.value===valueName)?.odd;
-
-      const ftr = findMarket("Full Time Result");
-      const setIfFound = (id, val)=>{ if(val!=null){ document.getElementById(id).value = val; oddsFilled++; } };
-      setIfFound("bhOddsHome", findValue(ftr,"Home"));
-      setIfFound("bhOddsDraw", findValue(ftr,"Draw"));
-      setIfFound("bhOddsAway", findValue(ftr,"Away"));
-
-      const totalGoals25 = findMarket("Total Goals 2.5");
-      setIfFound("bhOddsO25", findValue(totalGoals25,"Over"));
-
-      const btts = findMarket("Both Teams to Score");
-      setIfFound("bhOddsBtts", findValue(btts,"Yes"));
-      oddsFilled += bhCcReadHighlightly(markets, home, away);
-
-      // Keep Value Finder in sync the same way manual typing does
-      [["bhOddsHome","vfHomeOdds"],["bhOddsDraw","vfDrawOdds"],["bhOddsAway","vfAwayOdds"]].forEach(([bhId,vfId])=>{
-        const bhEl = document.getElementById(bhId), vfEl = document.getElementById(vfId);
-        if(bhEl && vfEl) vfEl.value = bhEl.value;
-      });
-      renderBettingHub();
-      if(typeof renderValueFinder === "function") renderValueFinder();
-
+      _hlOddsRaw = oddsRes.value;
+      _hlBooks = hlSplitBooks(oddsRes.value);
+      _hlTeams = {home, away};
+      hlFillBookPicker();
+      const oddsFilled = hlApplyBook();
       if(oddsFilled > 0){
-        statusEl.textContent = `✅ Filled ${oddsFilled} odds field${oddsFilled===1?"":"s"} from Highlightly.`;
+        statusEl.textContent = `✅ Filled ${oddsFilled} odds field${oddsFilled===1?"":"s"} from Highlightly (${_hlBooks.length} bookmaker${_hlBooks.length===1?"":"s"}).`;
         statusEl.style.color = "#86efac";
       }else{
         statusEl.textContent = "⚠️ Match found but no odds markets returned — likely outside the 7-day pre-match window, or not covered for this fixture.";
@@ -7799,6 +7782,99 @@ async function fetchHighlightlyOddsAndPredictions(){
     statusEl.textContent = `⚠️ ${err.message}`;
     statusEl.style.color = "#fca5a5";
   }
+}
+
+// ── Highlightly odds: one set of prices per bookmaker ──────────────────
+// Highlightly sends every bookmaker's prices for the match. v23: before, the app read the list as
+// one bookmaker: 1X2 / over 2.5 / BTTS came from the first block while cards & corners were
+// overwritten by later ones, and the market list showed every market once per bookmaker.
+// Field names differ between Highlightly's feeds, so this reads either shape:
+//   {market, values:[{value, odd}]}   or   {name, odds:[{label, value}]}
+// and takes the bookmaker from the record or the market entry (bookmakerName / bookmaker.name /
+// bookmakerId). If none is given, a new bookmaker starts whenever a market name repeats.
+let _hlOddsRaw=null,_hlBooks=[],_hlTeams={home:"",away:""};
+const HL_BOOK_PREF="fff_hl_book";
+function hlSplitBooks(resp){
+  const items=Array.isArray(resp)?resp:Array.isArray(resp?.data)?resp.data:resp?[resp]:[];
+  const bookName=o=>{if(!o||typeof o!=="object")return null;
+    const b=o.bookmaker;const n=o.bookmakerName||(b&&typeof b==="object"?b.name:typeof b==="string"?b:null);
+    if(n)return String(n);const id=o.bookmakerId??(b&&typeof b==="object"?b.id:null);return id!=null?"Bookmaker #"+id:null;};
+  const norm=m=>{
+    const market=m.market??m.name;if(!market)return null;
+    const vals=(m.values??m.odds??[]).map(v=>v&&v.odd!=null?{value:String(v.value??v.label??""),odd:+v.odd}:{value:String(v?.label??""),odd:+(v?.value)}).filter(v=>v.value&&v.odd>1);
+    return vals.length?{market:String(market),values:vals}:null;
+  };
+  const books=[],byName={};let anon=null,anonSeen=null,anonN=0;
+  const put=(name,m)=>{
+    if(name){const b=byName[name]||(byName[name]={name,markets:[],seen:new Set()});if(!books.includes(b))books.push(b);
+      if(!b.seen.has(m.market)){b.seen.add(m.market);b.markets.push(m);}return;}
+    if(!anon||anonSeen.has(m.market)){anonN++;anon={name:"Bookmaker "+anonN,markets:[]};anonSeen=new Set();books.push(anon);}
+    anonSeen.add(m.market);anon.markets.push(m);
+  };
+  items.forEach(it=>{
+    const itBook=bookName(it),list=it?.odds??it?.markets??[];
+    // a record that is itself a market (flat list)
+    if(!Array.isArray(list)||(!list.length&&(it?.market||it?.name))){const m=norm(it||{});if(m)put(bookName(it),m);return;}
+    list.forEach(e=>{const m=norm(e);if(m)put(bookName(e)||itBook,m);});
+  });
+  return books.map(b=>({name:b.name,markets:b.markets}));
+}
+function hlMarketsFor(sel){
+  if(sel!=="best"){const b=_hlBooks[+sel];return{markets:b?b.markets:[],from:null};}
+  // best price: each outcome's highest odds from any bookmaker, remembering where it came from
+  const best={},from={};
+  _hlBooks.forEach(b=>b.markets.forEach(m=>{const k=m.market.toLowerCase(),bm=best[k]||(best[k]={market:m.market,values:{}});
+    m.values.forEach(v=>{const vk=v.value.toLowerCase();if(!bm.values[vk]||v.odd>bm.values[vk].odd){bm.values[vk]={value:v.value,odd:v.odd};(from[k]||(from[k]={}))[vk]=b.name;}});}));
+  return{markets:Object.values(best).map(m=>({market:m.market,values:Object.values(m.values)})),from};
+}
+function hlFillBookPicker(){
+  const sel=document.getElementById("hlBook"),wrap=document.getElementById("hlBookWrap");
+  if(!_hlBooks.length){wrap.classList.add("hidden");return;}
+  let pref="best";try{pref=localStorage.getItem(HL_BOOK_PREF)||"best";}catch(e){}
+  sel.innerHTML=(_hlBooks.length>1?`<option value="best">Best price from any of ${_hlBooks.length} bookmakers</option>`:"")+_hlBooks.map((b,i)=>`<option value="${i}">${esc(b.name)} (${b.markets.length} markets)</option>`).join("");
+  const byName=_hlBooks.findIndex(b=>b.name===pref);
+  sel.value=pref==="best"&&_hlBooks.length>1?"best":byName>=0?String(byName):sel.options[0].value;
+  wrap.classList.remove("hidden");wrap.style.display="flex";
+  // market list: every market once, with how many bookmakers offer it
+  const count={};_hlBooks.forEach(b=>b.markets.forEach(m=>{count[m.market]=(count[m.market]||0)+1;}));
+  const names=Object.keys(count);
+  const w=document.getElementById("bhHlMarketsWrap");
+  if(w){w.classList.toggle("hidden",!names.length);document.getElementById("bhHlMarketsCount").textContent=`${names.length} different, from ${_hlBooks.length} bookmaker${_hlBooks.length===1?"":"s"}`;
+    document.getElementById("bhHlMarkets").innerHTML=names.map(n=>esc(n)+(_hlBooks.length>1?` <span style="opacity:.6;">×${count[n]}</span>`:"")).join(" · ");}
+}
+function hlApplyBook(){
+  if(!_hlBooks.length)return 0;
+  const sel=document.getElementById("hlBook").value,{markets,from}=hlMarketsFor(sel);
+  try{localStorage.setItem(HL_BOOK_PREF,sel==="best"?"best":_hlBooks[+sel].name);}catch(e){}
+  const lc=x=>String(x||"").toLowerCase();
+  const findMarket=(...names)=>{const want=names.map(lc);return markets.find(m=>want.includes(lc(m.market)));};
+  const findValue=(m,...labels)=>{const want=labels.map(lc);const v=m?.values?.find(x=>want.includes(lc(x.value)));return v?v.odd:null;};
+  let filled=0;const set=(id,val)=>{const el=document.getElementById(id);if(!el)return;el.value=val!=null?val:"";if(val!=null)filled++;};
+  const ftr=findMarket("Full Time Result","Match Winner","1X2");
+  set("bhOddsHome",findValue(ftr,"Home","1"));set("bhOddsDraw",findValue(ftr,"Draw","X"));set("bhOddsAway",findValue(ftr,"Away","2"));
+  set("bhOddsO25",findValue(findMarket("Total Goals 2.5","Over/Under 2.5","Goals Over/Under 2.5"),"Over","Over 2.5"));
+  set("bhOddsBtts",findValue(findMarket("Both Teams To Score","Both Teams Score","BTTS"),"Yes"));
+  filled+=bhCcReadHighlightly(markets,_hlTeams.home,_hlTeams.away);
+  [["bhOddsHome","vfHomeOdds"],["bhOddsDraw","vfDrawOdds"],["bhOddsAway","vfAwayOdds"]].forEach(([bhId,vfId])=>{
+    const bhEl=document.getElementById(bhId),vfEl=document.getElementById(vfId);if(bhEl&&vfEl)vfEl.value=bhEl.value;});
+  // note: margin of the 1X2 prices in use, and where best prices came from
+  const note=document.getElementById("hlBookNote"),o=["bhOddsHome","bhOddsDraw","bhOddsAway"].map(id=>+document.getElementById(id).value);
+  if(o.every(x=>x>1)){const m=o.reduce((a,x)=>a+1/x,0)-1;
+    let t=`1X2 margin ${m>=0?"":"−"}${Math.abs(100*m).toFixed(1)}%`;
+    if(sel==="best"&&from){const k="full time result",src=["home","draw","away"].map(v=>from[k]?.[v]).filter(Boolean);const uniq=[...new Set(src)];
+      if(uniq.length)t+=` · best 1X2 from ${uniq.map(esc).join(", ")}`;
+      if(m<0)t+=" · <b>under 0%: backing all three at these prices would guarantee a small profit (an arb), if the prices are real and current</b>";
+      else t+=" · mixing bookmakers: you need an account with each";}
+    note.innerHTML=t;}else note.textContent="";
+  renderBettingHub();
+  if(typeof renderValueFinder==="function")renderValueFinder();
+  return filled;
+}
+function hlCopyRawOdds(btn){
+  if(!_hlOddsRaw){btn.textContent="Nothing fetched yet";return;}
+  const txt=JSON.stringify(_hlOddsRaw).slice(0,20000);
+  const done=()=>{btn.textContent="✓ Copied (first 20,000 characters)";setTimeout(()=>btn.textContent="📋 Copy raw odds data",2500);};
+  try{navigator.clipboard.writeText(txt).then(done,()=>{prompt("Copy this:",txt);});}catch(e){prompt("Copy this:",txt);}
 }
 
 // ── Sync: Value Finder ↔ Hub (bidirectional) ──────────────────────────
@@ -7903,9 +7979,6 @@ function bhCcMarkets(h,a){
 // market name makes the meaning clear. Untested against live cards/corners data: check the list.
 function bhCcReadHighlightly(markets,h,a){
   _bhCcHl={};
-  const names=markets.map(m=>m.market).filter(Boolean);
-  const wrap=document.getElementById("bhHlMarketsWrap");
-  if(wrap){wrap.classList.toggle("hidden",!names.length);document.getElementById("bhHlMarketsCount").textContent=names.length;document.getElementById("bhHlMarkets").innerHTML=names.map(esc).join(" · ");}
   const lc=x=>String(x||"").toLowerCase(),hl=lc(h),al=lc(a);
   markets.forEach(m=>{
     const nm=lc(m.market);
