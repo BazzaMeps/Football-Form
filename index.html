@@ -5325,12 +5325,18 @@ function renderConfidenceScore(homeTeam, awayTeam, prediction){
   // 1. Poisson (base model)
   signals.push({ name:"Poisson", icon:"📐", vote: modelPick, agrees: true, note:`${(prediction.homeWin*100).toFixed(0)}H/${(prediction.draw*100).toFixed(0)}D/${(prediction.awayWin*100).toFixed(0)}A` });
 
-  // 2. Dixon-Coles (if mode includes it)
-  const mode = predModeSelect.value;
-  if(mode.includes("dixon") || mode.includes("dc")){
-    signals.push({ name:"Dixon-Coles", icon:"⚙️", vote: modelPick, agrees: true, note:"Low-score tweak active" });
-  } else {
-    signals.push({ name:"Dixon-Coles", icon:"⚙️", vote: null, agrees: null, note:"Not active" });
+  // 2. Bookmakers (v24). This used to be a "Dixon-Coles" signal that, with that mode on, copied the
+  // model's own pick and always agreed, so switching the mode on added a free vote and could lift a
+  // match a confidence tier. The bookies' prices are a genuinely independent view (and over 22
+  // seasons a sharper one than the model), taken from the odds in the Betting Hub.
+  {
+    const o=["bhOddsHome","bhOddsDraw","bhOddsAway"].map(id=>parseFloat(document.getElementById(id)?.value));
+    if(o.every(x=>x>1)){
+      const q=o.map(x=>1/x),t=q[0]+q[1]+q[2],f=q.map(x=>x/t),k=f.indexOf(Math.max(...f)),bv=["home","draw","away"][k];
+      signals.push({ name:"Bookmakers", icon:"💷", vote: bv, agrees: bv === modelPick, note:`Bookies' odds favour ${bv==="home"?homeTeam:bv==="away"?awayTeam:"a draw"} (${f.map(x=>(100*x).toFixed(0)).join("/")} H/D/A, margin removed)` });
+    } else {
+      signals.push({ name:"Bookmakers", icon:"💷", vote: null, agrees: null, note:"Add or fetch home/draw/away odds in the Betting Hub" });
+    }
   }
 
   // 3. Form signal (recent form trend — last 5 all-venue)
@@ -5397,7 +5403,7 @@ function renderConfidenceScore(homeTeam, awayTeam, prediction){
   }
   // Only push signal if we have a meaningful vote
   if(timingVote !== null || timingNote){
-    signals.push({ name:"Goal timing", icon:"⏱️", vote: timingVote, agrees: timingVote === modelPick || timingVote === "draw", note: timingNote });
+    signals.push({ name:"Goal timing", icon:"⏱️", vote: timingVote, agrees: timingVote === modelPick, note: timingNote });
   }
 
   // 7. Referee — only votes when his home-win record is a statistically clear departure from the
@@ -8151,6 +8157,7 @@ function renderBettingHub(){
   const pred = _bhPrediction;
   const homeTeam = _bhHomeTeam;
   const awayTeam = _bhAwayTeam;
+  if(pred && homeTeam && awayTeam && typeof renderConfidenceScore === "function") renderConfidenceScore(homeTeam, awayTeam, pred);
 
   // Update match banner
   const homeName = document.getElementById("bhHomeName");
@@ -8467,9 +8474,9 @@ function populateFixtureQuickSelect(){
   });
 
   const dateKeys = Object.keys(dateGroups);
-  // Show next 3 distinct dates (keeps list to ~30 max even in a full league)
-  const showKeys = dateKeys.slice(0, 3);
-  const hasMore = dateKeys.length > 3;
+  // v24: every upcoming date. It used to stop after 3 and point to a run-in list instead.
+  const showKeys = dateKeys;
+  const hasMore = false;
 
   qs.innerHTML = `<option value="">— choose a match —</option>`;
   showKeys.forEach(dk => {
@@ -8494,9 +8501,7 @@ function populateFixtureQuickSelect(){
     qs.appendChild(opt);
   }
 
-  qs.addEventListener("change", () => {
-    btn.disabled = !qs.value;
-  });
+  qs.onchange = () => { btn.disabled = !qs.value; };
 
   wrap.classList.remove("hidden");
   btn.disabled = true;
