@@ -1259,7 +1259,7 @@
       <!-- Position chart -->
       <div class="chart-wrap" style="margin-top:18px;">
         <div class="card-title">Season position tracker &amp; PPG trend</div>
-        <div class="card-sub">League position after each matchday (solid line) · Rolling 5-match PPG (dashed).</div>
+        <div class="card-sub">League position after each matchday (solid line, left scale) · points per game over each team&rsquo;s last five (dashed, right scale: 3.0 = five wins, 0 = five defeats).</div>
         <div class="chart-legend">
           <div class="legend-item"><div style="width:14px;height:14px;border-radius:50%;background:#60a5fa;"></div><span id="legendHome">Home team</span></div>
           <div class="legend-item"><div style="width:14px;height:14px;border-radius:50%;background:#f87171;"></div><span id="legendAway">Away team</span></div>
@@ -1503,7 +1503,7 @@
         </div>
         <div class="table-wrap">
           <div class="card-title">Top scorelines</div>
-          <div class="card-sub">Most likely outcomes from the probability matrix.</div>
+          <div class="card-sub">Most likely exact scores. 1&ndash;1 tops the list in most games because it is the single commonest score in football (10.9% of Premier League games over 22 seasons), even when one side is the clear favourite: a favourite&rsquo;s win is spread over 1&ndash;0, 2&ndash;0, 2&ndash;1, 3&ndash;1 and so on. &ldquo;If &hellip; win&rdquo; in the panel above gives the likeliest score for the favoured result.</div>
           <div class="scoreline-grid" id="scorelineGrid"></div>
         </div>
       </div>
@@ -3328,15 +3328,17 @@ function getDifficultyDots(recentOpponents,tableByTeam,totalTeams){
 function buildPositionHistory(rows,homeTeam,awayTeam){
   const teams={};
   rows.forEach(m=>{[m.homeTeam,m.awayTeam].forEach(t=>{if(!teams[t])teams[t]={pts:0,gd:0,gf:0,p:0};});});
-  const homePositions=[],awayPositions=[],homePPG5=[],awayPPG5=[],homeResults=[],awayResults=[];
+  // v24 fix: results are kept per team. Before, every match in the league added to one shared
+  // "home side" and one "away side" list, so the dashed line was the last five league games' home
+  // (or away) points, not the chosen team's.
+  const homePositions=[],awayPositions=[],homePPG5=[],awayPPG5=[],res={};
   rows.forEach(m=>{
     const h=teams[m.homeTeam],a=teams[m.awayTeam];
     h.p++;a.p++;h.gf+=m.homeGoals;h.gd+=m.homeGoals-m.awayGoals;a.gf+=m.awayGoals;a.gd+=m.awayGoals-m.homeGoals;
-    if(m.homeGoals>m.awayGoals){h.pts+=3;homeResults.push(3);awayResults.push(0);}
-    else if(m.homeGoals<m.awayGoals){a.pts+=3;homeResults.push(0);awayResults.push(3);}
-    else{h.pts++;a.pts++;homeResults.push(1);awayResults.push(1);}
-    if(m.homeTeam===homeTeam||m.awayTeam===homeTeam){const sorted=Object.entries(teams).sort(([,a],[,b])=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf);const pos=sorted.findIndex(([t])=>t===homeTeam)+1;homePositions.push({match:m,pos});const l5=homeResults.slice(-5);homePPG5.push(l5.length?mean(l5):0);}
-    if(m.homeTeam===awayTeam||m.awayTeam===awayTeam){const sorted=Object.entries(teams).sort(([,a],[,b])=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf);const pos=sorted.findIndex(([t])=>t===awayTeam)+1;awayPositions.push({match:m,pos});const l5=awayResults.slice(-5);awayPPG5.push(l5.length?mean(l5):0);}
+    const hp=m.homeGoals>m.awayGoals?3:m.homeGoals===m.awayGoals?1:0,ap=m.homeGoals<m.awayGoals?3:m.homeGoals===m.awayGoals?1:0;
+    h.pts+=hp;a.pts+=ap;(res[m.homeTeam]||(res[m.homeTeam]=[])).push(hp);(res[m.awayTeam]||(res[m.awayTeam]=[])).push(ap);
+    if(m.homeTeam===homeTeam||m.awayTeam===homeTeam){const sorted=Object.entries(teams).sort(([,a],[,b])=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf);const pos=sorted.findIndex(([t])=>t===homeTeam)+1;homePositions.push({match:m,pos});const l5=res[homeTeam].slice(-5);homePPG5.push(mean(l5));}
+    if(m.homeTeam===awayTeam||m.awayTeam===awayTeam){const sorted=Object.entries(teams).sort(([,a],[,b])=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf);const pos=sorted.findIndex(([t])=>t===awayTeam)+1;awayPositions.push({match:m,pos});const l5=res[awayTeam].slice(-5);awayPPG5.push(mean(l5));}
   });
   return{homePositions,awayPositions,homePPG5,awayPPG5};
 }
@@ -3346,7 +3348,7 @@ function renderPositionChart(homeTeam,awayTeam,totalTeams){
   svg.innerHTML="";
   const W=svg.parentElement.clientWidth||900,H=260;
   svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.setAttribute("height",H);
-  const padL=42,padR=20,padT=14,padB=32,chartW=W-padL-padR,chartH=H-padT-padB;
+  const padL=42,padR=44,padT=14,padB=32,chartW=W-padL-padR,chartH=H-padT-padB;
   const maxMatches=Math.max(homePositions.length,awayPositions.length);
   if(maxMatches<2){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" class="chart-axis-label">Not enough matches yet</text>`;return;}
   function xPos(i,total){return padL+(i/(total-1||1))*chartW;}
@@ -3354,6 +3356,8 @@ function renderPositionChart(homeTeam,awayTeam,totalTeams){
   function yPPG(ppg){return padT+((3-ppg)/3)*chartH;}
   const gridPs=[1,Math.round(totalTeams*0.25),Math.round(totalTeams*0.5),Math.round(totalTeams*0.75),totalTeams];
   [...new Set(gridPs)].forEach(p=>{const y=yPos(p);svg.innerHTML+=`<line x1="${padL}" y1="${y}" x2="${padL+chartW}" y2="${y}" class="chart-grid-line"/><text x="${padL-6}" y="${y+4}" text-anchor="end" class="chart-axis-label">${p}</text>`;});
+  // right-hand axis for the dashed points-per-game lines (3 = won all of the last five)
+  [3,2,1,0].forEach(v=>{svg.innerHTML+=`<text x="${padL+chartW+6}" y="${yPPG(v)+4}" text-anchor="start" class="chart-axis-label" style="opacity:.75;">${v.toFixed(1)}</text>`;});
   const step=Math.ceil(maxMatches/8);
   for(let i=0;i<maxMatches;i+=step){svg.innerHTML+=`<text x="${xPos(i,maxMatches)}" y="${H-padB+16}" text-anchor="middle" class="chart-axis-label">${i+1}</text>`;}
   svg.innerHTML+=`<text x="${xPos(maxMatches-1,maxMatches)}" y="${H-padB+16}" text-anchor="middle" class="chart-axis-label">${maxMatches}</text>`;
@@ -3575,8 +3579,8 @@ function applyUnitedBias(ht,at,lh,la,inMonteCarlo=false){
 // Result (from each team's 3rd game at the venue): chance given to the actual result 33.6% -> 37.2%;
 // league-split guess 34.5%; bookmakers 38.4%.
 const MODEL_PRESETS={
-  current:{K:3,sotW:0.5,sot:"volume",hacW:0.07,hacCap:0.04,label:"Current (v23)"},
-  v20:{K:0,sotW:0.4,sot:"conv",hacW:0.3,hacCap:0.08,label:"Before the fixes (v20)"}
+  current:{K:3,sotW:0.5,sot:"volume",hacW:0.07,hacCap:0.04,pool:true,label:"Current (v24)"},
+  v20:{K:0,sotW:0.4,sot:"conv",hacW:0.3,hacCap:0.08,pool:false,label:"Before the fixes (v20)"}
 };
 let MODEL_SET=MODEL_PRESETS.current;
 const modelBlend=(x,n)=>MODEL_SET.K>0?((n||0)*x+MODEL_SET.K)/((n||0)+MODEL_SET.K):x;
@@ -3604,14 +3608,39 @@ function calcXgLambda(teamVenueStats,leagueAvg,venueGoalsAvg,venueGoalsAgainst,o
   return baseLambda;
 }
 
+// v24: team strength from ALL of a team's games, not just home games for the home side and away
+// games for the away side. Each game is measured against the league average for its venue (a home
+// goal against the home average, an away goal against the away average), then the result is put
+// back on the scale of the venue being predicted. Replayed over 22 Premier League seasons this beat
+// the home-only / away-only version at every stage: overall 36.9% -> 37.3% chance given to what
+// happened, early season (5 or fewer games at the venue) 35.3% -> 36.1%. It roughly doubles the
+// games behind every number, which matters most early on. The Home/Away v All Matches toggle on the
+// Analysis tab only changes the form panels, not this.
+// A window of "last N" means the last 2N games here, about the same span as N home games.
+function getTeamPooledStats(rows,team,venue,win,weighted=false,decay=false,league){
+  let ms=rows.filter(m=>m.homeTeam===team||m.awayTeam===team);
+  if(win!=="all")ms=ms.slice(-2*Number(win));
+  const n=ms.length;if(!n)return{team,venue,played:0};
+  const w=decay?calcDecayWeights(n,16):ms.map((_,i)=>weighted?i+1:1),W=w.reduce((a,b)=>a+b,0);
+  const isH=venue==="home",hasSOT=league.homeSOT>0&&league.awaySOT>0;
+  const avgOf=f=>ms.reduce((a,m,i)=>a+w[i]*f(m,m.homeTeam===team),0)/W;
+  const rGF=avgOf((m,h)=>(h?m.homeGoals:m.awayGoals)/(h?league.homeGoals:league.awayGoals||1));
+  const rGA=avgOf((m,h)=>(h?m.awayGoals:m.homeGoals)/(h?league.awayGoals:league.homeGoals||1));
+  const rST=hasSOT?avgOf((m,h)=>(h?m.homeSOT:m.awaySOT)/(h?league.homeSOT:league.awaySOT)):0;
+  const rSTA=hasSOT?avgOf((m,h)=>(h?m.awaySOT:m.homeSOT)/(h?league.awaySOT:league.homeSOT)):0;
+  return{team,venue,played:n,effN:(decay||weighted)?W*W/w.reduce((a,b)=>a+b*b,0):n,
+    avgGoalsFor:rGF*(isH?league.homeGoals:league.awayGoals),avgGoalsAgainst:rGA*(isH?league.awayGoals:league.homeGoals),
+    avgSOT:rST*(isH?league.homeSOT:league.awaySOT),avgSOTAgainst:rSTA*(isH?league.awaySOT:league.homeSOT)};
+}
 function buildPrediction(homeTeam,awayTeam,win){
   const mode=predModeSelect.value;
   const weighted=mode==="weighted"||mode==="weighted-dc";
   const decay=mode==="decay"||mode==="decay-dc";
   const useDC=mode==="dixon-coles"||mode==="weighted-dc"||mode==="decay-dc";
   const league=getLeagueAverages(allRows);
-  const home=getTeamVenueStats(allRows,homeTeam,"home",win,weighted,decay);
-  const away=getTeamVenueStats(allRows,awayTeam,"away",win,weighted,decay);
+  const pool=MODEL_SET.pool!==false;
+  const home=pool?getTeamPooledStats(allRows,homeTeam,"home",win,weighted,decay,league):getTeamVenueStats(allRows,homeTeam,"home",win,weighted,decay);
+  const away=pool?getTeamPooledStats(allRows,awayTeam,"away",win,weighted,decay,league):getTeamVenueStats(allRows,awayTeam,"away",win,weighted,decay);
   if(!home.played||!away.played)return null;
 
   // ── Home Advantage Coefficient (v13) ────────────────────────────────
@@ -3642,7 +3671,10 @@ function buildPrediction(homeTeam,awayTeam,win){
   let hw=0,dr=0,aw=0,btts=0,o15=0,o25=0,o35=0;let best={score:"0-0",prob:0};const matrix=[];
   for(let h=0;h<=6;h++)for(let a=0;a<=6;a++){let p=poisson(lh,h)*poisson(la,a);if(useDC)p*=dcTau(h,a,lh,la);const entry={score:`${h}-${a}`,prob:p};matrix.push(entry);if(p>best.prob)best=entry;if(h>a)hw+=p;else if(h===a)dr+=p;else aw+=p;if(h>0&&a>0)btts+=p;if(h+a>1)o15+=p;if(h+a>2)o25+=p;if(h+a>3)o35+=p;}
   const tot=hw+dr+aw||1;
-  return{lh,la,homeWin:hw/tot,draw:dr/tot,awayWin:aw/tot,btts:btts/tot,over15:o15/tot,over25:o25/tot,over35:o35/tot,best,topScores:matrix.sort((a,b)=>b.prob-a.prob).slice(0,6),modeLabel:mode,xgUpgraded:home.avgSOT>0,hac,decay,weighted};
+  matrix.forEach(e=>{e.prob/=tot;});
+  const bestOf=f=>matrix.filter(e=>f(...e.score.split("-").map(Number))).reduce((x,y)=>y.prob>x.prob?y:x,{score:"–",prob:0});
+  const bestHome=bestOf((h,a)=>h>a),bestDraw=bestOf((h,a)=>h===a),bestAway=bestOf((h,a)=>h<a);
+  return{lh,la,homeWin:hw/tot,draw:dr/tot,awayWin:aw/tot,btts:btts/tot,over15:o15/tot,over25:o25/tot,over35:o35/tot,best,bestHome,bestDraw,bestAway,topScores:matrix.sort((a,b)=>b.prob-a.prob).slice(0,6),modeLabel:mode,xgUpgraded:home.avgSOT>0,hac,decay,weighted};
 }
 
 // ── Referee ───────────────────────────────────────────────────────────
@@ -5648,7 +5680,7 @@ function renderDashboard(){
 
   // Prediction
   const modeDisplayLabel=prediction?(prediction.decay?"⏱️ Time-Decay"+(prediction.modeLabel==="decay-dc"?" + DC":""):prediction.modeLabel):"-";
-  document.getElementById("predictionMetrics").innerHTML=prediction?[mHtml(`${homeTeam} xG`,fmt(prediction.lh)),mHtml(`${awayTeam} xG`,fmt(prediction.la)),mHtml(`${homeTeam} win`,pct(prediction.homeWin*100)),mHtml("Draw",pct(prediction.draw*100)),mHtml(`${awayTeam} win`,pct(prediction.awayWin*100)),mHtml("BTTS",pct(prediction.btts*100)),mHtml("Over 1.5",pct(prediction.over15*100)),mHtml("Over 2.5",pct(prediction.over25*100)),mHtml("Over 3.5",pct(prediction.over35*100)),mHtml("Likeliest score",prediction.best.score),mHtml("Mode",modeDisplayLabel)].join(""):mHtml("Prediction","Not available");
+  document.getElementById("predictionMetrics").innerHTML=prediction?[mHtml(`${homeTeam} xG`,fmt(prediction.lh)),mHtml(`${awayTeam} xG`,fmt(prediction.la)),mHtml(`${homeTeam} win`,pct(prediction.homeWin*100)),mHtml("Draw",pct(prediction.draw*100)),mHtml(`${awayTeam} win`,pct(prediction.awayWin*100)),mHtml("BTTS",pct(prediction.btts*100)),mHtml("Over 1.5",pct(prediction.over15*100)),mHtml("Over 2.5",pct(prediction.over25*100)),mHtml("Over 3.5",pct(prediction.over35*100)),mHtml("Likeliest score",`${prediction.best.score} (${pct(prediction.best.prob*100)})`),(()=>{const r=prediction.homeWin>=prediction.awayWin&&prediction.homeWin>=prediction.draw?[`If ${homeTeam} win`,prediction.bestHome]:prediction.awayWin>=prediction.draw?[`If ${awayTeam} win`,prediction.bestAway]:null;return r?mHtml(r[0],`${r[1].score} (${pct(r[1].prob*100)})`):"";})(),mHtml("Mode",modeDisplayLabel)].join(""):mHtml("Prediction","Not available");
   // Show xG upgrade badge if SOT data present
   const xgBadge=document.getElementById("xgBadge");
   if(xgBadge)xgBadge.style.display=prediction?.xgUpgraded?"inline-block":"none";
