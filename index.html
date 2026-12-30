@@ -1749,7 +1749,8 @@
           </div>
           <div class="rh-filter-row">
             <span class="rh-filter-label">Min games:</span>
-            <input class="rh-filter-input" id="rhMinGames" type="number" min="1" max="200" value="3">
+            <input class="rh-filter-input" id="rhMinGames" type="number" min="1" max="600" value="3">
+            <select class="rh-filter-input" id="rhScope" style="width:auto;" title="Referees with a game in your current-season file, or everyone in the data"><option value="current">This season's refs</option><option value="all">All refs</option></select>
             <span class="rh-legend">
               <span><span class="rh-legend-swatch" style="background:rgba(248,113,113,0.7);"></span>Above avg</span>
               <span><span class="rh-legend-swatch" style="background:rgba(74,222,128,0.55);"></span>Below avg</span>
@@ -2646,14 +2647,7 @@ function populateSelectors(){
   homeTeamSelect.innerHTML=awayTeamSelect.innerHTML=opts;
   homeTeamSelect.value=teams[0]||"";awayTeamSelect.value=teams[1]||teams[0]||"";
   formWindowSelect.value="all";predModeSelect.value="plain";unitedBias.checked=false;
-  const combined=[...allRows,...histRows];hasRefData=combined.some(r=>r.referee);
-  const refPanel=document.getElementById("refPanelWrap");
-  if(hasRefData){const refs=[...new Set(combined.map(r=>r.referee).filter(Boolean))].sort();refSelect.innerHTML=refs.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join("");refPanel.classList.remove("hidden");
-    document.getElementById("refHeatWrap").classList.remove("hidden");
-    renderRefHeatmap();
-  }
-  else{refPanel.classList.add("hidden");document.getElementById("refHeatWrap").classList.add("hidden");}
-  xcInit();
+  refFillSelects();
 }
 
 // ── Stats ─────────────────────────────────────────────────────────────
@@ -3312,11 +3306,12 @@ function renderPositionChart(homeTeam,awayTeam,totalTeams){
 // well as the score (two 1-0s in different seasons used to collapse into one). Rows without a date
 // keep the old order, with this season's file treated as the most recent.
 function getHeadToHead(homeTeam,awayTeam,limit=10){
+  // v26: meetings come from the whole pool (current file, uploaded seasons and the History tab's
+  // 22 seasons), one copy of each game, newest first.
   const isPair=r=>(r.homeTeam===homeTeam&&r.awayTeam===awayTeam)||(r.homeTeam===awayTeam&&r.awayTeam===homeTeam);
-  const tagged=[...allRows.map((r,i)=>({r,ord:1e6+i})),...histRows.map((r,i)=>({r,ord:i}))].filter(x=>isPair(x.r));
-  const seen=new Set(),out=[];
-  tagged.forEach(({r,ord})=>{const key=`${r.homeTeam}|${r.awayTeam}|${r.homeGoals}|${r.awayGoals}|${r.date||"?"+r.season}`;if(seen.has(key))return;seen.add(key);out.push({r,ord});});
-  out.sort((a,b)=>(a.r.date&&b.r.date)?b.r.date.localeCompare(a.r.date):(b.r.date?1:0)-(a.r.date?1:0)||b.ord-a.ord);
+  const out=matchPool().map((r,ord)=>({r,ord})).filter(x=>isPair(x.r));
+  const k=x=>x.r.date||(x.r.season!=null?x.r.season+"-07-01":"");
+  out.sort((a,b)=>k(b).localeCompare(k(a))||a.ord-b.ord);
   return out.slice(0,limit).map(x=>x.r);
 }
 
@@ -3619,46 +3614,138 @@ function buildPrediction(homeTeam,awayTeam,win){
   return{lh,la,homeWin:hw/tot,draw:dr/tot,awayWin:aw/tot,btts:btts/tot,over15:o15/tot,over25:o25/tot,over35:o35/tot,best,bestHome,bestDraw,bestAway,topScores:matrix.sort((a,b)=>b.prob-a.prob).slice(0,6),modeLabel:mode,xgUpgraded:home.avgSOT>0,hac,decay,weighted};
 }
 
+
+// ── One pool of games ─────────────────────────────────────────────────
+// Current-season file first, then uploaded seasons, then the History tab's CGM file (renamed to the
+// current file's club names). A Premier League pairing happens once a season at each ground, so
+// season + home + away identifies a game; the first copy found is kept.
+let PLH_POOL_SRC=null;          // saved History rows, read at start-up without opening the History tab
+let _poolCache=null,_poolKey="";
+function plhPoolRow(r){
+  const o=btRow(r,0);
+  o.homeTeam=plhName(r.HomeTeam);o.awayTeam=plhName(r.AwayTeam);
+  o.homeGoals=Number(r.HomeGoals);o.awayGoals=Number(r.AwayGoals);
+  o.date=isoFromDate(r.Date);o.season=Number.isFinite(Number(r.Season))?1999+Number(r.Season):seasonFromDate(r.Date);o.fromHistory=true;   // CGM season 26 = 2025/26 (dates alone misfile the July 2020 games)
+  return o;
+}
+function matchPool(){
+  const src=PLH.loaded?PLH.rows:(PLH_POOL_SRC||[]);
+  const key=`${allRows.length}|${histRows.length}|${src.length}|${PLH.loaded}|${allRows[0]?.homeTeam}|${allRows[allRows.length-1]?.date}`;
+  if(_poolCache&&_poolKey===key)return _poolCache;
+  const seen=new Set(),out=[];
+  const add=r=>{const h=plhName(r.homeTeam),a=plhName(r.awayTeam);   // CGM spellings count as the same club
+    const k=r.season!=null?`${r.season}|${h}|${a}`:`?|${h}|${a}|${r.homeGoals}|${r.awayGoals}|${r.date||""}`;
+    if(seen.has(k))return;seen.add(k);out.push(r);};
+  allRows.forEach(add);histRows.forEach(add);
+  src.forEach(r=>{if(r&&r.HomeTeam&&r.AwayTeam&&!isNaN(Number(r.HomeGoals))&&!isNaN(Number(r.AwayGoals)))add(plhPoolRow(r));});
+  _poolCache=out;_poolKey=key;_refModelCache=null;
+  return out;
+}
+const poolHistCount=()=>matchPool().filter(r=>r.fromHistory).length;
+// The History file arrived (History tab, saved copy at start-up) or went: refresh what uses it.
+function poolChanged(){
+  _poolCache=null;_refModelCache=null;
+  if(!allRows.length)return;
+  refFillSelects();
+  try{if(homeTeamSelect.value&&awayTeamSelect.value)renderDashboard();}catch(e){console.warn(e);}
+}
+async function plhPoolBoot(){
+  if(PLH.loaded)return;
+  try{
+    const saved=await plhLoadSaved();
+    if(!PLH.loaded&&saved&&Array.isArray(saved.rows)&&!plhValidate(saved.rows)){PLH_POOL_SRC=saved.rows;poolChanged();}
+  }catch(e){}
+}
 // ── Referee ───────────────────────────────────────────────────────────
-// ── Referee statistics, with small-sample honesty ─────────────────────
-// A referee's raw average is mostly noise at the sample sizes we have: yellows/game is only
-// good to about ±1.9 after 4 games and ±0.6 after 40. So every referee figure is blended with
-// the league average:   adjusted = (n·own + K·league) / (n + K)
-// where K is how many games' worth of league average gets mixed in.
-// Calibration (Premier League 2023/24-2025/26: 1,140 games, 34 referees, each game measured
-// against its own season's league average):
-//  - Yellows: no detectable referee effect (true spread 0%, p=0.57); referee yellow rates did not
-//    persist season to season (r = -0.37, -0.36, +0.36); raw referee averages predicted the next
-//    season 2-8% WORSE than the league average alone. So K is very high.
-//  - Fouls: a small real effect (true spread ~3.6%, p=0.004), so a lower K.
-//  - Reds, cards-per-foul, home win, BTTS, Over 2.5: nothing detectable.
-//  - By contrast a CLUB's yellow rate does persist (r = 0.47, 0.40, 0.53), so the card signal
-//    lives in the teams far more than in the referee.
-// The league level also drifts (yellows 4.17 -> 4.05 -> 3.75 a game over those seasons), so
-// compare against the current season's average when pricing cards.
-const REF_K={yellows:300,fouls:45,reds:400};
+// ── Referee statistics: era-adjusted and blended for sample size ───────
+// Booking levels move a lot between seasons (2.99 cards a game in 2020/21, 4.32 in 2023/24), so
+// each game is measured against ITS OWN season's league average, and a referee's figure is
+//   his ratio to the league   ×   this season's league average.
+// That ratio is blended toward 1 (the league) as if he had K extra average games, and older seasons
+// count for less (half the weight every 4 seasons).
+// Calibrated on the 22-season Premier League history (8,360 games, 75 referees), each season
+// predicted only from the seasons before it:
+//  - Yellows/cards: a referee's record DOES carry over once eras are allowed for (next-season
+//    correlation +0.40 over 266 referee-seasons). K = 50 was best (25-100 close). It cuts the
+//    error on a game's card count by about 1% — real, but small next to game-to-game luck — and
+//    it holds the same after allowing for which clubs he took charge of.
+//  - Fouls: stronger (correlation +0.51); K = 15, and recent seasons matter more.
+//  - Reds: barely (correlation +0.15); K = 300, so reds stay close to the league rate.
+//  - Results, BTTS and totals: still nothing to see, so those stay raw and uncoloured.
+// (An earlier check on three seasons alone, compared raw, found no carry-over: with eras mixed in
+// and so few seasons the signal was swamped.)
+const REF_K={yellows:50,fouls:15,reds:300};
+const REF_HALF_LIFE=4;    // seasons
 const REF_MIN_GAMES=10;   // below this the badge says "Too few games" instead of giving a verdict
-const REF_VERDICT_Z=3;    // a verdict needs the raw yellows gap to be this many standard errors from the league
+const REF_VERDICT_Z=3;    // a verdict needs his yellows ratio to be this many standard errors from the league
 function refBlend(sum,n,league,K){return(sum+K*league)/(n+K);}
 
 // A row only has real card figures if fouls were recorded too: the CGM merge leaves fouls and cards
 // blank (read as 0) for games Football-Data hasn't published yet. Same rule as the "How often" panel.
 function cardRowsOf(rows){const r=rows.filter(m=>m.homeFouls+m.awayFouls>0);return r.length?r:rows;}
+
+let _refModelCache=null;
+function refModel(){
+  const pool=matchPool();
+  if(_refModelCache&&_refModelCache.pool===pool)return _refModelCache;
+  const curSeason=Math.max(...allRows.map(r=>r.season).filter(x=>x!=null),...pool.map(r=>r.season).filter(x=>x!=null));
+  const sk=r=>r.season??curSeason;
+  const cards=cardRowsOf(pool).filter(r=>r.referee);
+  const Y=m=>m.homeYellow+m.awayYellow,R=m=>m.homeRed+m.awayRed,F=m=>m.homeFouls+m.awayFouls;
+  // league level per season
+  const L={};
+  cards.forEach(m=>{const s=sk(m),o=L[s]||(L[s]={n:0,y:0,r:0,f:0});o.n++;o.y+=Y(m);o.r+=R(m);o.f+=F(m);});
+  Object.values(L).forEach(o=>{o.y/=o.n;o.r/=o.n;o.f/=o.n;});
+  const seasons=Object.keys(L).map(Number).sort((a,b)=>a-b);
+  // "today's level": this season once it has 40 games with cards, otherwise the latest season that does
+  const levelS=[...seasons].reverse().find(s=>L[s].n>=40)??seasons[seasons.length-1];
+  const lvl=L[levelS]||{y:0,r:0,f:0,n:0};
+  // spread of a game's yellows ratio, for the verdict
+  let q1=0,q2=0;cards.forEach(m=>{const x=L[sk(m)].y?Y(m)/L[sk(m)].y:1;q1+=x;q2+=x*x;});
+  const sdRatio=cards.length?Math.sqrt(Math.max(0,q2/cards.length-(q1/cards.length)**2)):0;
+  const refs={};
+  const get=ref=>refs[ref]||(refs[ref]={ref,games:0,W:0,wy:0,ey:0,wr:0,er:0,wf:0,ef:0,sy:0,sr:0,sf:0,rsum:0,first:null,last:null,
+    all:0,hw:0,hwExp:0,hwVar:0,btts:0,o25:0});
+  cards.forEach(m=>{
+    const s=sk(m),l=L[s],w=Math.pow(0.5,Math.max(0,curSeason-s)/REF_HALF_LIFE),o=get(m.referee);
+    o.games++;o.W+=w;o.wy+=w*Y(m);o.ey+=w*l.y;o.wr+=w*R(m);o.er+=w*l.r;o.wf+=w*F(m);o.ef+=w*l.f;
+    o.sy+=Y(m);o.sr+=R(m);o.sf+=F(m);o.rsum+=l.y?Y(m)/l.y:1;
+    o.first=o.first==null?s:Math.min(o.first,s);o.last=o.last==null?s:Math.max(o.last,s);
+  });
+  // results side: every game with a referee, measured against its season's home-win rate
+  const HW={};pool.forEach(m=>{const s=sk(m),o=HW[s]||(HW[s]={n:0,h:0});o.n++;if(m.homeGoals>m.awayGoals)o.h++;});
+  pool.forEach(m=>{if(!m.referee)return;const o=get(m.referee),p=HW[sk(m)].h/HW[sk(m)].n;
+    o.all++;if(m.homeGoals>m.awayGoals)o.hw++;o.hwExp+=p;o.hwVar+=p*(1-p);
+    if(m.homeGoals>0&&m.awayGoals>0)o.btts++;if(m.homeGoals+m.awayGoals>2)o.o25++;});
+  const blendRatio=(wx,ex,W,K)=>ex>0?((W*wx/ex)+K)/(W+K):1;
+  Object.values(refs).forEach(o=>{
+    const g=o.games||1;
+    o.ratioY=o.ey>0?o.wy/o.ey:1;o.ratioR=o.er>0?o.wr/o.er:1;o.ratioF=o.ef>0?o.wf/o.ef:1;
+    o.adjRatioY=blendRatio(o.wy,o.ey,o.W,REF_K.yellows);o.adjRatioR=blendRatio(o.wr,o.er,o.W,REF_K.reds);o.adjRatioF=blendRatio(o.wf,o.ef,o.W,REF_K.fouls);
+    o.advY=lvl.y*o.adjRatioY;o.advR=lvl.r*o.adjRatioR;o.advF=lvl.f*o.adjRatioF;
+    o.ownY=lvl.y*o.ratioY;o.ownR=lvl.r*o.ratioR;o.ownF=lvl.f*o.ratioF;     // his record at today's level, unblended
+    o.rawY=o.sy/g;o.rawR=o.sr/g;o.rawF=o.sf/g;                              // plain averages, eras mixed
+    o.wY=o.W/(o.W+REF_K.yellows);o.wR=o.W/(o.W+REF_K.reds);o.wF=o.W/(o.W+REF_K.fouls);
+    o.zY=o.games&&sdRatio>0?(o.rsum/o.games-1)/(sdRatio/Math.sqrt(o.games)):0;
+    o.thin=o.games<REF_MIN_GAMES;
+  });
+  const histN=pool.filter(r=>r.fromHistory).length;
+  _refModelCache={pool,L,levelS,lvl,curSeason,refs,histN,
+    leagHW:pool.length?pool.filter(m=>m.homeGoals>m.awayGoals).length/pool.length:0,
+    leagBTTS:pool.length?pool.filter(m=>m.homeGoals>0&&m.awayGoals>0).length/pool.length:0,
+    leagO25:pool.length?pool.filter(m=>m.homeGoals+m.awayGoals>2).length/pool.length:0,
+    curRefs:new Set(allRows.map(r=>r.referee).filter(Boolean))};
+  return _refModelCache;
+}
+const refSeasonSpan=o=>o.first==null?"":(o.first===o.last?seasonLabel(o.first):seasonLabel(o.first)+"–"+seasonLabel(o.last));
+function seasonLabel(y){return`${y}/${String((y+1)%100).padStart(2,"0")}`;}
 function getRefereeStats(refName){
-  const combined=[...allRows,...histRows];const refMs=combined.filter(r=>r.referee===refName);
-  if(!refMs.length||!combined.length)return null;
-  const games=refMs.length;
-  const sumY=refMs.reduce((a,m)=>a+m.homeYellow+m.awayYellow,0),sumR=refMs.reduce((a,m)=>a+m.homeRed+m.awayRed,0),sumF=refMs.reduce((a,m)=>a+m.homeFouls+m.awayFouls,0);
-  const avgY=sumY/games,avgR=sumR/games,avgF=sumF/games;
-  const cr=cardRowsOf(combined);   // league averages from games that actually have cards recorded
-  const leagY=cr.reduce((a,m)=>a+m.homeYellow+m.awayYellow,0)/cr.length,leagR=cr.reduce((a,m)=>a+m.homeRed+m.awayRed,0)/cr.length,leagF=cr.reduce((a,m)=>a+m.homeFouls+m.awayFouls,0)/cr.length;
-  const sdY=Math.sqrt(cr.reduce((a,m)=>a+Math.pow(m.homeYellow+m.awayYellow-leagY,2),0)/cr.length);
-  const advY=refBlend(sumY,games,leagY,REF_K.yellows),advR=refBlend(sumR,games,leagR,REF_K.reds),advF=refBlend(sumF,games,leagF,REF_K.fouls);
-  return{refName,games,avgY,avgR,avgF,advY,advR,advF,leagY,leagR,leagF,
-    wY:games/(games+REF_K.yellows),wR:games/(games+REF_K.reds),wF:games/(games+REF_K.fouls),
-    zY:sdY>0?(avgY-leagY)/(sdY/Math.sqrt(games)):0,
-    thin:games<REF_MIN_GAMES,
-    tendencyScore:(advY-leagY)/(leagY||1)};
+  const M=refModel(),o=M.refs[refName];
+  if(!o||!o.games)return null;
+  return{refName,games:o.games,effGames:o.W,span:refSeasonSpan(o),
+    avgY:o.ownY,avgR:o.ownR,avgF:o.ownF,rawY:o.rawY,rawR:o.rawR,rawF:o.rawF,
+    advY:o.advY,advR:o.advR,advF:o.advF,leagY:M.lvl.y,leagR:M.lvl.r,leagF:M.lvl.f,levelSeason:M.levelS,
+    wY:o.wY,wR:o.wR,wF:o.wF,zY:o.zY,thin:o.thin,tendencyScore:o.adjRatioY-1};
 }
 function refVerdict(s){
   if(s.thin)return{label:"Too few games",cls:"ref-average",tag:"Too few games"};
@@ -3669,39 +3756,53 @@ function refVerdict(s){
 // One wording for the AI summary and the AI export, so neither can over-read a thin sample
 function refSummaryText(name,rs){
   const v=refVerdict(rs);
-  return `Referee: ${name} (${rs.games} game${rs.games===1?"":"s"}${rs.thin?" — too few to say anything about him":""}). Sample-size-adjusted yellows/game: ${rs.advY.toFixed(1)} (league avg ${rs.leagY.toFixed(1)}; raw ${rs.avgY.toFixed(1)}). Adjusted reds/game: ${rs.advR.toFixed(2)}. Adjusted fouls/game: ${rs.advF.toFixed(1)}. Tendency: ${v.tag}. (Referee averages are blended toward the league average because small samples mislead. In Premier League data 2023/24-2025/26 referee yellow-card rates did not persist from season to season, whereas club card rates did — weigh the two teams' card records more than the referee.)`;
+  return `Referee: ${name} (${rs.games} game${rs.games===1?"":"s"}${rs.span?", "+rs.span:""}${rs.thin?" — too few to say anything about him":""}). Expected yellows/game with him: ${rs.advY.toFixed(1)} (league avg this season ${rs.leagY.toFixed(1)}; his record at today's level ${rs.avgY.toFixed(1)}). Adjusted reds/game: ${rs.advR.toFixed(2)}. Adjusted fouls/game: ${rs.advF.toFixed(1)}. Tendency: ${v.tag}. (Each of his games is measured against that season's league average, and his figure is blended toward the league because small samples mislead. Over 22 Premier League seasons a referee's card rate does carry over to the next season, but the effect is modest; the two clubs' card records matter too.)`;
 }
-// Does this referee's home-win record clearly differ from the league's? Almost never — in
-// 2025/26 referees showed no detectable effect on results — so this only votes at z ≥ 2.5 over 50+ games.
+// Does this referee's home-win record clearly differ from the league's? Almost never — over 22
+// seasons referees showed no detectable effect on results — so this only votes at z ≥ 2.5 over 50+ games.
+// Each game is compared with that season's home-win rate (it dipped to 38% in the empty-stadium season).
 function refHomeLean(refName){
-  const combined=[...allRows,...histRows];
-  const ms=combined.filter(r=>r.referee===refName),n=ms.length;
+  const o=refModel().refs[refName],n=o?o.all:0;
   if(!n)return{vote:null,note:"No games on record for this referee"};
   if(n<50)return{vote:null,note:`Only ${n} game${n===1?"":"s"} on record — too few to read a referee lean`};
-  const p0=combined.filter(m=>m.homeGoals>m.awayGoals).length/combined.length;
-  const p=ms.filter(m=>m.homeGoals>m.awayGoals).length/n;
-  const z=(p-p0)/Math.sqrt(p0*(1-p0)/n);
-  const txt=`${(p*100).toFixed(0)}% home wins in ${n} games vs ${(p0*100).toFixed(0)}% league`;
+  const z=o.hwVar>0?(o.hw-o.hwExp)/Math.sqrt(o.hwVar):0;
+  const txt=`${(100*o.hw/n).toFixed(0)}% home wins in ${n} games vs ${(100*o.hwExp/n).toFixed(0)}% expected`;
   if(z>=2.5)return{vote:"home",note:`Ref lean: home (${txt})`};
   if(z<=-2.5)return{vote:"away",note:`Ref lean: away (${txt})`};
   return{vote:null,note:`No clear referee lean (${txt})`};
+}
+// Referee dropdowns: this season's referees first, then everyone else in the pool.
+function refFillSelects(){
+  const pool=matchPool();
+  hasRefData=pool.some(r=>r.referee);
+  const refPanel=document.getElementById("refPanelWrap"),heat=document.getElementById("refHeatWrap");
+  if(!hasRefData){refPanel.classList.add("hidden");heat.classList.add("hidden");xcInit();return;}
+  const cur=[...new Set(allRows.map(r=>r.referee).filter(Boolean))].sort();
+  const others=[...new Set(pool.map(r=>r.referee).filter(Boolean))].filter(r=>!cur.includes(r)).sort();
+  const opt=r=>`<option value="${esc(r)}">${esc(r)}</option>`;
+  const prev=refSelect.value;
+  refSelect.innerHTML=(cur.length&&others.length)?`<optgroup label="This season">${cur.map(opt).join("")}</optgroup><optgroup label="Earlier seasons">${others.map(opt).join("")}</optgroup>`:[...cur,...others].map(opt).join("");
+  if([...cur,...others].includes(prev))refSelect.value=prev;
+  refPanel.classList.remove("hidden");heat.classList.remove("hidden");
+  xcInit();
+  renderRefHeatmap();
 }
 function renderRefPanel(){
   if(!hasRefData)return;const stats=getRefereeStats(refSelect.value);if(!stats)return;
   const v=refVerdict(stats);
   const badge=document.getElementById("refTendencyBadge");
   badge.textContent=v.label;badge.className="ref-badge "+v.cls;
-  badge.title=stats.thin?`Only ${stats.games} game${stats.games===1?"":"s"} on record — not enough to say anything about this referee.`:`Based on ${stats.games} games, adjusted for sample size.`;
+  badge.title=stats.thin?`Only ${stats.games} game${stats.games===1?"":"s"} on record — not enough to say anything about this referee.`:`Based on ${stats.games} games, each measured against its season's average. A verdict needs his yellows to sit ${REF_VERDICT_Z}+ standard errors from the league.`;
   function diff(val,avg){const p=Math.abs(((val-avg)/(avg||1))*100).toFixed(0);if(val>avg*1.05)return`<span style="color:var(--col-loss)">▲ ${p}% vs avg</span>`;if(val<avg*0.95)return`<span style="color:var(--col-win-soft)">▼ ${p}% vs avg</span>`;return`<span style="color:var(--col-neutral)">≈ avg</span>`;}
-  const raw=(x,d,w)=>`<div class="vs-avg" style="color:var(--muted);font-size:10px;">raw ${x.toFixed(d)} · ${Math.round(w*100)}% own</div>`;
+  const raw=(x,d,w)=>`<div class="vs-avg" style="color:var(--muted);font-size:10px;" title="His own record at this season's level, before blending, and how much of the figure above it makes up">record ${x.toFixed(d)} · ${Math.round(w*100)}% own</div>`;
   const adj=`<span style="font-size:9px;opacity:.7;"> adj.</span>`;
-  const trustTip="Each figure below is blended with the league average. 'own' is the share that is this referee's own record: low for yellows and reds because, in Premier League data, referees showed no detectable difference in them.";
+  const trustTip="Each of his games is measured against that season's league average, so a booking-heavy era doesn't count against him. The figures are then blended with this season's league average; 'own' is the share that is his own record. Reds stay near the league rate because referees barely differ in them.";
   document.getElementById("refStatsGrid").innerHTML=[
-    `<div class="ref-stat" title="${trustTip}"><div class="label">Games</div><div class="value">${stats.games}</div><div class="vs-avg" style="color:var(--muted)">${stats.thin?"⚠️ thin sample":"on record"}</div></div>`,
+    `<div class="ref-stat" title="${trustTip}"><div class="label">Games</div><div class="value">${stats.games}</div><div class="vs-avg" style="color:var(--muted)">${stats.thin?"⚠️ thin sample":esc(stats.span||"on record")}</div></div>`,
     `<div class="ref-stat"><div class="label">Yellows/game${adj}</div><div class="value">${stats.advY.toFixed(2)}</div><div class="vs-avg">${diff(stats.advY,stats.leagY)}</div>${raw(stats.avgY,2,stats.wY)}</div>`,
     `<div class="ref-stat"><div class="label">Reds/game${adj}</div><div class="value">${stats.advR.toFixed(2)}</div><div class="vs-avg">${diff(stats.advR,stats.leagR)}</div>${raw(stats.avgR,2,stats.wR)}</div>`,
     `<div class="ref-stat"><div class="label">Fouls/game${adj}</div><div class="value">${stats.advF.toFixed(2)}</div><div class="vs-avg">${diff(stats.advF,stats.leagF)}</div>${raw(stats.avgF,2,stats.wF)}</div>`,
-    `<div class="ref-stat"><div class="label">League avg 🟨</div><div class="value">${stats.leagY.toFixed(2)}</div><div class="vs-avg" style="color:var(--muted)">per game</div></div>`
+    `<div class="ref-stat"><div class="label">League avg 🟨</div><div class="value">${stats.leagY.toFixed(2)}</div><div class="vs-avg" style="color:var(--muted)">per game, ${seasonLabel(stats.levelSeason)}</div></div>`
   ].join("");
   document.getElementById("refBarYellow").style.width=`${Math.min(stats.advY/8*100,100).toFixed(1)}%`;
   document.getElementById("refBarRed").style.width=`${Math.min(stats.advR/1*100,100).toFixed(1)}%`;
@@ -5300,7 +5401,11 @@ function renderConfidenceScore(homeTeam, awayTeam, prediction){
     else if(awayWins > homeWins && awayWins > draws) h2hVote = "away";
     else h2hVote = "draw";
   }
-  signals.push({ name:"H2H", icon:"⚔️", vote: h2hVote, agrees: h2hVote === modelPick, note: h2hVote ? `H2H history favours ${h2hVote==="home"?homeTeam:h2hVote==="away"?awayTeam:"a draw"}` : "Fewer than 3 meetings" });
+  // v26: shown but not counted. Over 22 Premier League seasons (4,642 games where the last 10
+  // meetings had a clear leader), when the H2H record disagreed with the bookmakers' favourite it
+  // was right 25% of the time and the favourite 47%: past meetings add nothing the current teams don't.
+  { const h2hRec = h2h && h2h.length ? (()=>{const hw=h2h.filter(m=>m.homeTeam===homeTeam?m.homeGoals>m.awayGoals:m.awayGoals>m.homeGoals).length,aw=h2h.filter(m=>m.homeTeam===awayTeam?m.homeGoals>m.awayGoals:m.awayGoals>m.homeGoals).length;return `${homeTeam} ${hw}, draws ${h2h.length-hw-aw}, ${awayTeam} ${aw} in the last ${h2h.length}`;})() : "";
+    signals.push({ name:"H2H", icon:"⚔️", vote: null, agrees: null, note: h2hVote ? `${h2hRec} — shown, not counted: tested over 22 seasons, old meetings didn't predict results once current form and the odds were known` : (h2hRec ? h2hRec+" — no clear leader" : "Fewer than 3 meetings") }); }
 
   // 5. League position signal
   const tables = buildLeagueTables(allRows);
@@ -5570,7 +5675,7 @@ function renderDashboard(){
   document.getElementById("csHomeHead").textContent=homeTeam;document.getElementById("csAwayHead").textContent=awayTeam;
   document.getElementById("bigResultHomeLabel").textContent=homeTeam;document.getElementById("bigResultAwayLabel").textContent=awayTeam;
   document.getElementById("legendHome").textContent=homeTeam;document.getElementById("legendAway").textContent=awayTeam;
-  document.getElementById("h2hSub")&&(document.getElementById("h2hSub").textContent=hasHist?`Current season + ${histRows.length} historical matches.`:"Recent meetings in the current dataset.");
+  document.getElementById("h2hSub")&&(document.getElementById("h2hSub").textContent=(()=>{const hn=poolHistCount();return hasHist||hn?`Current season${histRows.length?" + uploaded seasons":""}${hn?" + History tab ("+hn.toLocaleString("en-GB")+" games)":""}.`:"Recent meetings in the current dataset. Load the History tab's file for meetings back to 2004/05.";})());
 
   // New v11.1 renders
   renderH2hVisual(homeTeam,awayTeam);
@@ -5690,7 +5795,7 @@ function renderDashboard(){
 
   xcRender();
   xkRender();
-  if(hasRefData){document.getElementById("refHistBadge").classList.toggle("hidden",!hasHist);document.getElementById("refPanelSub").textContent=hasHist?`Card and foul tendencies vs dataset average (current + ${histRows.length} historical matches), adjusted for sample size.`:"Card and foul tendencies vs the dataset average, adjusted for sample size.";renderRefPanel();}
+  if(hasRefData){const hn=poolHistCount(),extra=histRows.length+hn;document.getElementById("refHistBadge").classList.toggle("hidden",!extra);document.getElementById("refPanelSub").textContent=extra?`Card and foul tendencies from ${matchPool().filter(r=>r.referee).length.toLocaleString("en-GB")} games (this season${histRows.length?", uploaded seasons":""}${hn?", History tab":""}), each against its own season's average, then adjusted for sample size.`:"Card and foul tendencies vs the league average, adjusted for sample size.";renderRefPanel();}
 }
 
 // ── Expected cards ─────────────────────────────────────────────────────
@@ -5705,16 +5810,20 @@ function renderDashboard(){
 //    (about 3.55 a game in Sep-Oct, 3.15 in Apr-May), so a season-long average runs high in spring.
 //  - Poisson fits: predicted over 3.5 cards 43.9%, actual 43.6%; over 4.5 25.9% vs 26.1%.
 //  - Games it rated in its top 10% averaged 4.2 yellows; its bottom 10%, 2.7.
-// Referee: the panel's own K=300 blend, so a referee barely moves it (referee yellow rates
-// showed no detectable effect and didn't persist). Reds: league rate only.
+// Referee: his era-adjusted, blended ratio from the referee panel (K = 50, older seasons count for
+// less), so this season's referees move the yellows by up to about ±8%. Reds: K = 300, so close to
+// the league rate.
 const XC_K=40,XC_RECENT=120,XC_MIN=30;
 function xcInit(){
   const sel=document.getElementById("xcRef");if(!sel)return;
-  const refs=[...new Set([...allRows,...histRows].map(r=>r.referee).filter(Boolean))].sort();
+  const pool=matchPool();
+  const cur=[...new Set(allRows.map(r=>r.referee).filter(Boolean))].sort();
+  const others=[...new Set(pool.map(r=>r.referee).filter(Boolean))].filter(r=>!cur.includes(r)).sort();
+  const opt=r=>`<option value="${esc(r)}">${esc(r)}</option>`;
   const prev=sel.value;
-  sel.innerHTML='<option value="">Not known</option>'+refs.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join("");
-  sel.value=refs.includes(prev)?prev:"";
-  sel.parentElement.style.display=refs.length?"":"none";
+  sel.innerHTML='<option value="">Not known</option>'+((cur.length&&others.length)?`<optgroup label="This season">${cur.map(opt).join("")}</optgroup><optgroup label="Earlier seasons">${others.map(opt).join("")}</optgroup>`:[...cur,...others].map(opt).join(""));
+  sel.value=[...cur,...others].includes(prev)?prev:"";
+  sel.parentElement.style.display=(cur.length||others.length)?"":"none";
 }
 const xcPois=(l,k)=>{let p=Math.exp(-l);for(let i=1;i<=k;i++)p*=l/i;return p;};
 const xcOver=(l,line)=>{let c=0;for(let k=0;k<=Math.floor(line);k++)c+=xcPois(l,k);return Math.max(0,1-c);};
@@ -5770,7 +5879,7 @@ function xcRender(){
   document.getElementById("xcSub").textContent=`From ${M.rows.length} games with cards recorded in your current-season file; league baseline from the last ${M.recent.length}.`;
   document.getElementById("xcNote").innerHTML=`Each club figure is blended with the league average as if it had 40 extra average games, so a few wild games can't swing it. `+
     `Tested on 22 Premier League seasons (7,350 games, each predicted only from earlier games that season): it said over 3.5 cards 43.9% of the time and it happened 43.6%; games it rated highest averaged 4.2 yellows, lowest 2.7. `+
-    `Club differences are real but modest: most of the game-to-game swing is luck. Reds count as one card each here; the referee barely moves it, as referee booking rates haven't been shown to persist.`+
+    `Club differences are real but modest: most of the game-to-game swing is luck. Reds count as one card each here. The referee factor is his card rate against each season's average, blended toward the league; over 22 seasons that carried over to the next season, but it's a nudge, not a decider.`+
     (skipped?` ${skipped} game${skipped===1?"":"s"} in the file had no cards recorded and ${skipped===1?"was":"were"} left out.`:"");
 }
 
@@ -6428,6 +6537,7 @@ function plhAdopt(rows){
   eloInit();
   gtInit();
   plhRender();
+  poolChanged();
 }
 async function plhOnFile(file){
   if(!file) return;
@@ -6463,9 +6573,10 @@ async function plhBoot(){
     plhSetStatus("Choose the CGM history .json to get started. (This browser can't keep a saved copy, so you'll load it each visit.)");
   }
 }
+plhPoolBoot();   // read the saved History copy quietly at start-up, so H2H and referees can use it
 async function plhForget(){
   try{ await plhDropSaved(); }catch(e){}
-  PLH.rows = []; PLH.loaded = false; _plhBooted = true;
+  PLH.rows = []; PLH.loaded = false; _plhBooted = true; PLH_POOL_SRC = null; poolChanged();
   document.getElementById("plhMain").classList.add("hidden");
   document.getElementById("plhForgetBtn").classList.add("hidden");
   document.getElementById("plhFileInput").value = "";
@@ -8704,40 +8815,27 @@ let rhSortCol = "yellows"; // default sort
 
 function renderRefHeatmap(){
   if(!hasRefData) return;
-  const combined = [...allRows, ...histRows];
+  const M = refModel();
   const minGames = parseInt(document.getElementById("rhMinGames")?.value) || 3;
+  const scope = document.getElementById("rhScope")?.value || "current";
   const selectedRef = refSelect?.value || "";
 
-  // League averages
-  const cr = cardRowsOf(combined);
-  const leagY = cr.reduce((a,m)=>a+m.homeYellow+m.awayYellow,0)/cr.length;
-  const leagR = cr.reduce((a,m)=>a+m.homeRed+m.awayRed,0)/cr.length;
-  const leagF = cr.reduce((a,m)=>a+m.homeFouls+m.awayFouls,0)/cr.length;
-  const leagHW = combined.filter(m=>m.homeGoals>m.awayGoals).length/combined.length;
-  const leagBTTS = combined.filter(m=>m.homeGoals>0&&m.awayGoals>0).length/combined.length;
-  const leagO25 = combined.filter(m=>(m.homeGoals+m.awayGoals)>2).length/combined.length;
+  // League level = this season's (each referee's games are measured against their own season)
+  const leagY = M.lvl.y, leagR = M.lvl.r, leagF = M.lvl.f;
+  const leagHW = M.leagHW, leagBTTS = M.leagBTTS, leagO25 = M.leagO25;
 
-  // Build per-ref stats
-  const refs = [...new Set(combined.map(r=>r.referee).filter(Boolean))];
-  const stats = refs.map(ref => {
-    const ms = combined.filter(r=>r.referee===ref);
-    if(ms.length < minGames) return null;
-    const g = ms.length;
-    const sY = ms.reduce((a,m)=>a+m.homeYellow+m.awayYellow,0), sR = ms.reduce((a,m)=>a+m.homeRed+m.awayRed,0), sF = ms.reduce((a,m)=>a+m.homeFouls+m.awayFouls,0);
-    return {
-      ref,
-      games: g,
-      trust: g/(g+REF_K.yellows),
-      thin: g < REF_MIN_GAMES,
-      rawY: sY/g, rawR: sR/g, rawF: sF/g,
-      yellows: refBlend(sY,g,leagY,REF_K.yellows),   // adjusted for sample size
-      reds:    refBlend(sR,g,leagR,REF_K.reds),
-      fouls:   refBlend(sF,g,leagF,REF_K.fouls),
-      hwPct:   ms.filter(m=>m.homeGoals>m.awayGoals).length/g*100,
-      bttsPct: ms.filter(m=>m.homeGoals>0&&m.awayGoals>0).length/g*100,
-      o25Pct:  ms.filter(m=>(m.homeGoals+m.awayGoals)>2).length/g*100,
-    };
-  }).filter(Boolean);
+  const stats = Object.values(M.refs).filter(o => o.games >= minGames && (scope === "all" || !M.curRefs.size || M.curRefs.has(o.ref) || o.ref === selectedRef)).map(o => ({
+      ref: o.ref,
+      games: o.games,
+      span: refSeasonSpan(o),
+      trust: o.wY,
+      thin: o.thin,
+      rawY: o.ownY, rawR: o.ownR, rawF: o.ownF,
+      yellows: o.advY, reds: o.advR, fouls: o.advF,
+      hwPct:   o.all ? o.hw/o.all*100 : 0,
+      bttsPct: o.all ? o.btts/o.all*100 : 0,
+      o25Pct:  o.all ? o.o25/o.all*100 : 0,
+  }));
 
   if(!stats.length){
     document.getElementById("refHeatContent").innerHTML =
@@ -8790,7 +8888,7 @@ function renderRefHeatmap(){
     <thead><tr>
       <th style="text-align:left;">Referee</th>
       <th><span class="rh-games">G</span></th>
-      <th><span class="rh-games" title="Share of the yellows figure that is this referee's own record (the rest is the league average). Low across the board because, in Premier League data, referees showed no detectable difference in yellow cards.">Own wt</span></th>
+      <th><span class="rh-games" title="Share of the yellows figure that is this referee's own record (the rest is the league average). Older seasons count for less, so a long-serving referee's share tops out around 70-80%.">Own wt</span></th>
       <th>${sortBtn("yellows","🟨 Y/g")}</th>
       <th>${sortBtn("reds","🟥 R/g")}</th>
       <th>${sortBtn("fouls","👊 F/g")}</th>
@@ -8816,11 +8914,11 @@ function renderRefHeatmap(){
     const fade = s.thin ? "opacity:0.6;" : "";
     html += `<tr class="${isSel?"rh-selected":""}" style="${fade}">
       <td>${esc(s.ref)}${isSel?` <span style="color:var(--accent);font-size:10px;">◀ selected</span>`:""}</td>
-      <td class="rh-games">${s.games}</td>
+      <td class="rh-games" title="${esc(s.span)}">${s.games}</td>
       <td class="rh-games">${Math.round(s.trust*100)}%</td>
-      ${cell(s.yellows, leagY,  v=>v.toFixed(2), {title:`raw ${s.rawY.toFixed(2)} yellows/game over ${s.games} games`})}
-      ${cell(s.reds,    leagR,  v=>v.toFixed(2), {thr:0.20, title:`raw ${s.rawR.toFixed(2)} reds/game over ${s.games} games`})}
-      ${cell(s.fouls,   leagF,  v=>v.toFixed(1), {thr:0.03, title:`raw ${s.rawF.toFixed(1)} fouls/game over ${s.games} games`})}
+      ${cell(s.yellows, leagY,  v=>v.toFixed(2), {title:`his record ${s.rawY.toFixed(2)} yellows/game at this season's level, over ${s.games} games (${s.span})`})}
+      ${cell(s.reds,    leagR,  v=>v.toFixed(2), {thr:0.20, title:`his record ${s.rawR.toFixed(2)} reds/game at this season's level, over ${s.games} games`})}
+      ${cell(s.fouls,   leagF,  v=>v.toFixed(1), {thr:0.03, title:`his record ${s.rawF.toFixed(1)} fouls/game at this season's level, over ${s.games} games`})}
       ${cell(s.hwPct,   leagHW*100, v=>v.toFixed(0)+"%", {muted:true, title:"Raw. Not coloured: referees showed no detectable effect on this."})}
       ${cell(s.bttsPct, leagBTTS*100, v=>v.toFixed(0)+"%", {muted:true, title:"Raw. Not coloured: referees showed no detectable effect on this."})}
       ${cell(s.o25Pct,  leagO25*100, v=>v.toFixed(0)+"%", {muted:true, title:"Raw. Not coloured: referees showed no detectable effect on this."})}
@@ -8828,7 +8926,7 @@ function renderRefHeatmap(){
   });
 
   html += `</tbody></table>
-    <div style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5;">🟨 🟥 👊 are adjusted for sample size: referees with few games are blended toward the league average, so grey is the honest default (hover a cell for the raw number; "Own wt" is the share that's the referee's own record). In Premier League data 2023/24-2025/26, referees showed no detectable difference in yellows or reds, and only a small one in fouls (about ±4%) &mdash; whereas a club's card rate persists strongly from season to season, so the teams matter more than the referee. 🏠 ⚽ 📈 are raw and uncoloured: referees showed no detectable effect on results, goals at both ends or totals.</div>`;
+    <div style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5;">🟨 🟥 👊 are era-adjusted and blended for sample size: each referee game is measured against that season's league average, scaled to this season's level, and blended toward the league as if he had extra average games (50 for yellows, 15 for fouls, 300 for reds), with older seasons counting for less. Hover a cell for his unblended record; "Own wt" is the share that's his own. Over 22 Premier League seasons a referee's card and foul rates do carry over from one season to the next (correlation about +0.4 for cards, +0.5 for fouls), but reds barely do. 🏠 ⚽ 📈 are raw and uncoloured: referees showed no detectable effect on results, goals at both ends or totals.</div>`;
   document.getElementById("refHeatContent").innerHTML = html;
 }
 
@@ -8840,6 +8938,7 @@ function rhSort(col){
 // Wire up min-games filter
 document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("rhMinGames")?.addEventListener("change", renderRefHeatmap);
+  document.getElementById("rhScope")?.addEventListener("change", renderRefHeatmap);
 });
 
 // Initialise sync listeners once DOM is ready
