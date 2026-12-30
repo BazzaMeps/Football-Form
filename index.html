@@ -437,6 +437,7 @@
     .h2h-recent-table th:first-child{text-align:left;}
     .h2h-recent-table td{padding:4px 6px;border-bottom:1px solid rgba(255,255,255,0.04);text-align:center;}
     .h2h-recent-table td:first-child{text-align:left;}
+    .h2h-recent-table th:nth-child(2),.h2h-recent-table td:nth-child(2){text-align:left;}
     .h2h-recent-table tr:last-child td{border-bottom:0;}
     /* ── WILL THEY SCORE ── */
     .wts-panel{background:var(--panel-2);border:1px solid var(--border);border-radius:16px;padding:18px;}
@@ -652,6 +653,13 @@
     .main-tab-btn.active.hub-active{background:rgba(74,222,128,0.18);color:#86efac;}
     .main-tab-btn:hover:not(.active){background:rgba(255,255,255,0.08);color:var(--text);}
     .main-tab-panel{display:none;}.main-tab-panel.active{display:block;}
+    .sub-tab-bar{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0 4px;padding:6px;border:1px solid var(--border);border-radius:12px;background:rgba(255,255,255,0.02);position:sticky;top:0;z-index:20;backdrop-filter:blur(6px);}
+    .sub-tab-btn{flex:1 1 auto;background:transparent;border:1px solid transparent;color:var(--muted);padding:8px 14px;font-size:13px;font-weight:700;border-radius:9px;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s;}
+    .sub-tab-btn:hover{color:var(--text);background:rgba(255,255,255,0.04);}
+    .sub-tab-btn.active{background:rgba(96,165,250,0.18);border-color:rgba(96,165,250,0.35);color:#93c5fd;}
+    body.light .sub-tab-btn.active{color:#1d4ed8;}
+    .sub-tab-panel{display:none;}.sub-tab-panel.active{display:block;}
+    @media(max-width:620px){.sub-tab-btn{padding:7px 10px;font-size:12px;flex:1 1 45%;}}
     .main-tab-btn.active.history-active{background:rgba(251,191,36,0.18);color:#fcd34d;}
     @media(max-width:520px){.main-tab-btn{padding:9px 13px;}}
     /* ── Premier League history tab ── */
@@ -1090,15 +1098,14 @@
         <details id="statzWrap" style="margin-top:8px;">
           <summary style="cursor:pointer;font-size:12px;color:#c4b5fd;font-weight:700;">📋 Or get real xG from statz.ai (works while Understat is down)</summary>
           <div style="font-size:12px;color:var(--muted);margin:8px 0;line-height:1.7;">
-            <b>Quick way:</b> with your corsproxy key saved, click <b>Fetch</b>. <b>Manual way:</b> open <a id="statzLink" href="https://statz.ai/competitions/premier-league/xg" target="_blank" rel="noopener" style="color:#c4b5fd;">statz.ai's xG table</a>, press Ctrl+U, Ctrl+A, Ctrl+C, paste below and click Parse.
+            Open <a id="statzLink" href="https://statz.ai/competitions/premier-league/xg" target="_blank" rel="noopener" style="color:#c4b5fd;">statz.ai's xG table</a>, press Ctrl+U, Ctrl+A, Ctrl+C, paste below and click Parse.
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
-            <label for="statzSlug" style="font-size:12px;color:var(--muted);">Competition:</label>
+            <label for="statzSlug" style="font-size:12px;color:var(--muted);">Competition (sets the link above):</label>
             <input id="statzSlug" type="text" value="premier-league" class="fx-custom" style="flex:0 1 200px;min-width:140px;" oninput="statzLinkUpdate()" aria-label="statz.ai competition name" />
-            <button class="btn-fetch" type="button" id="statzFetchBtn" onclick="statzFetch()">🌐 Fetch</button>
           </div>
           <div style="display:flex;gap:8px;align-items:flex-start;">
-            <textarea id="statzPaste" placeholder="…or paste the statz.ai page source here" style="flex:1;height:60px;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:rgba(255,255,255,0.04);color:var(--text);font-size:12px;font-family:monospace;resize:vertical;"></textarea>
+            <textarea id="statzPaste" placeholder="Paste the statz.ai page source here" style="flex:1;height:60px;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:rgba(255,255,255,0.04);color:var(--text);font-size:12px;font-family:monospace;resize:vertical;"></textarea>
             <button class="btn-fetch" type="button" onclick="statzParsePaste()">⚡ Parse</button>
           </div>
         </details>
@@ -1175,6 +1182,60 @@
         <span id="upsetDetailsText" style="font-size:12px;color:var(--muted);"></span>
       </div>
 
+      <!-- ── ANALYSIS SUB-TABS (v25) ── -->
+      <div class="sub-tab-bar" id="subTabBar" role="tablist">
+        <button class="sub-tab-btn active" type="button" role="tab" data-sub="preview" onclick="switchSubTab('preview')">🎯 Match preview</button>
+        <button class="sub-tab-btn" type="button" role="tab" data-sub="form" onclick="switchSubTab('form')">📈 Form & season</button>
+        <button class="sub-tab-btn" type="button" role="tab" data-sub="goals" onclick="switchSubTab('goals')">⚽ Goals & timing</button>
+        <button class="sub-tab-btn" type="button" role="tab" data-sub="cards" onclick="switchSubTab('cards')">🟨 Cards, corners & refs</button>
+        <button class="sub-tab-btn" type="button" role="tab" data-sub="tables" onclick="switchSubTab('tables')">🏆 Tables & projections</button>
+      </div>
+
+      <div class="sub-tab-panel active" id="subPanel_preview" role="tabpanel">
+      <!-- Team cards + Prediction -->
+      <div class="triple-grid" style="margin-top:18px;">
+        <div class="table-wrap">
+          <div class="card-title" id="homeCardTitle">Home Team</div>
+          <div class="card-sub" id="homeCardSub">Home matches only</div>
+          <div class="metrics-grid" id="homeMetrics"></div>
+        </div>
+        <div class="table-wrap">
+          <div class="card-title" id="awayCardTitle">Away Team</div>
+          <div class="card-sub" id="awayCardSub">Away matches only</div>
+          <div class="metrics-grid" id="awayMetrics"></div>
+        </div>
+        <div class="table-wrap">
+          <div class="card-title">Prediction snapshot <span class="xg-badge" id="xgBadge" style="display:none;">SOT-xG</span></div>
+          <div class="card-sub">xG, win-draw-win, BTTS, over 1.5/2.5/3.5, likeliest score.</div>
+          <div class="metrics-grid" id="predictionMetrics"></div>
+          <!-- Home Advantage Coefficient -->
+          <div id="hacDisplay" style="display:none;margin-top:12px;">
+            <div class="hac-badge">
+              <span style="font-size:18px;">🏠</span>
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="hac-label">Home Advantage Coefficient</span>
+                  <span class="hac-value" id="hacValue">—</span>
+                </div>
+                <div class="hac-desc" id="hacDesc">League avg home goals vs away goals ratio</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── CONFIDENCE SCORE PANEL ── -->
+      <div class="conf-panel" id="confidencePanel">
+        <div class="card-title">🎯 Prediction confidence <span class="xg-badge">Signal alignment</span></div>
+        <div class="card-sub">How many of our signals agree on the same predicted outcome.</div>
+        <div class="conf-rating">
+          <div class="conf-badge empty" id="confBadge">Load data</div>
+          <div style="font-size:13px;color:var(--muted);" id="confSummary"></div>
+        </div>
+        <div class="conf-signals" id="confSignals"></div>
+        <div style="margin-top:10px;font-size:11px;color:var(--muted);">HIGH ≥5 signals agree · MEDIUM 3–4 · LOW ≤2 · Signals with no data shown grey.</div>
+      </div>
+
       <!-- ── VALUE FINDER PANEL ── -->
       <div class="value-panel" id="valueFinder">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
@@ -1212,46 +1273,134 @@
         <div style="margin-top:10px;font-size:11px;color:var(--muted);">VALUE ✅ = model edge &gt;3% · BORDERLINE ⚠️ = 0–3% · NO VALUE ❌ = model below implied · Not betting advice.</div>
       </div>
 
-      <!-- ── CONFIDENCE SCORE PANEL ── -->
-      <div class="conf-panel" id="confidencePanel">
-        <div class="card-title">🎯 Prediction confidence <span class="xg-badge">Signal alignment</span></div>
-        <div class="card-sub">How many of our signals agree on the same predicted outcome.</div>
-        <div class="conf-rating">
-          <div class="conf-badge empty" id="confBadge">Load data</div>
-          <div style="font-size:13px;color:var(--muted);" id="confSummary"></div>
+      <!-- ── MATCH DAY CARD ── -->
+      <div class="mdc-wrap" id="matchDayCard">
+        <!-- Header: teams -->
+        <div class="mdc-header">
+          <div class="mdc-team home">
+            <div class="mdc-team-name home" id="mdcHomeName">Home</div>
+            <div class="mdc-team-meta" id="mdcHomeMeta">—</div>
+          </div>
+          <div class="mdc-vs">
+            <div class="mdc-vs-label">VS</div>
+            <div class="mdc-venue-tag">Match Day Card</div>
+          </div>
+          <div class="mdc-team away">
+            <div class="mdc-team-name away" id="mdcAwayName">Away</div>
+            <div class="mdc-team-meta" id="mdcAwayMeta">—</div>
+          </div>
         </div>
-        <div class="conf-signals" id="confSignals"></div>
-        <div style="margin-top:10px;font-size:11px;color:var(--muted);">HIGH ≥5 signals agree · MEDIUM 3–4 · LOW ≤2 · Signals with no data shown grey.</div>
+        <!-- Form row -->
+        <div class="mdc-form-row">
+          <div class="mdc-form-pills home" id="mdcHomeForm"></div>
+          <div class="mdc-form-label">Last 5</div>
+          <div class="mdc-form-pills away" id="mdcAwayForm"></div>
+        </div>
+        <!-- Stats body -->
+        <div class="mdc-stats" id="mdcStatsBody"></div>
       </div>
 
-      <!-- Team cards + Prediction -->
+      <!-- Comparison + Scorelines -->
+      <div class="double-grid" style="margin-top:18px;">
+        <div class="table-wrap">
+          <div class="card-title">Comparison table</div>
+          <div class="card-sub">Side-by-side on the selected splits.</div>
+          <table>
+            <thead><tr><th>Metric</th><th id="compHomeHead">Home</th><th id="compAwayHead">Away</th></tr></thead>
+            <tbody id="comparisonBody"></tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <div class="card-title">Top scorelines</div>
+          <div class="card-sub">Most likely exact scores. 1&ndash;1 tops the list in most games because it is the single commonest score in football (10.9% of Premier League games over 22 seasons), even when one side is the clear favourite: a favourite&rsquo;s win is spread over 1&ndash;0, 2&ndash;0, 2&ndash;1, 3&ndash;1 and so on. &ldquo;If &hellip; win&rdquo; in the panel above gives the likeliest score for the favoured result.</div>
+          <div class="scoreline-grid" id="scorelineGrid"></div>
+        </div>
+      </div>
+
+      <!-- H2H VISUAL + WILL THEY SCORE + BOTH HALVES -->
       <div class="triple-grid" style="margin-top:18px;">
-        <div class="table-wrap">
-          <div class="card-title" id="homeCardTitle">Home Team</div>
-          <div class="card-sub" id="homeCardSub">Home matches only</div>
-          <div class="metrics-grid" id="homeMetrics"></div>
+
+        <!-- H2H Visual -->
+        <div class="h2h-visual">
+          <div class="card-title" style="margin-bottom:12px;">Head-to-head <span id="h2hHistBadge" class="hist-label hidden">+ Historical</span></div>
+          <div id="h2hVisualContent">
+            <div style="color:var(--muted);font-size:13px;">Load a CSV to see H2H stats.</div>
+          </div>
         </div>
-        <div class="table-wrap">
-          <div class="card-title" id="awayCardTitle">Away Team</div>
-          <div class="card-sub" id="awayCardSub">Away matches only</div>
-          <div class="metrics-grid" id="awayMetrics"></div>
+
+        <!-- Will They Score -->
+        <div class="wts-panel">
+          <div class="card-title" style="margin-bottom:12px;">Will they score?</div>
+          <div id="wtsContent">
+            <div style="color:var(--muted);font-size:13px;">Load a CSV to see scoring probability.</div>
+          </div>
         </div>
-        <div class="table-wrap">
-          <div class="card-title">Prediction snapshot <span class="xg-badge" id="xgBadge" style="display:none;">SOT-xG</span></div>
-          <div class="card-sub">xG, win-draw-win, BTTS, over 1.5/2.5/3.5, likeliest score.</div>
-          <div class="metrics-grid" id="predictionMetrics"></div>
-          <!-- Home Advantage Coefficient -->
-          <div id="hacDisplay" style="display:none;margin-top:12px;">
-            <div class="hac-badge">
-              <span style="font-size:18px;">🏠</span>
+
+        <!-- Both Halves + Overall snapshot -->
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <div class="table-wrap">
+            <div class="card-title" style="margin-bottom:8px;">⚽ Both halves &amp; first goal <span id="bhHtNote" style="font-size:11px;color:var(--muted);font-weight:400;"></span></div>
+            <div class="both-halves-grid" id="bothHalvesGrid">
+              <div style="color:var(--muted);font-size:12px;">Requires HT data.</div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <div class="card-title" style="margin-bottom:8px;">Overall snapshot</div>
+            <table>
+              <thead><tr><th>Metric</th><th id="overallHomeHead">Home</th><th id="overallAwayHead">Away</th></tr></thead>
+              <tbody id="overallBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Garbled Export -->
+      <div style="margin-top:18px;">
+        <div class="garbled-panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+            <div>
+              <div class="card-title">🤖 Analysis export <span class="xg-badge">Paste into new chat</span></div>
+              <div class="card-sub" style="margin-bottom:0;">Dumps all calculated stats as a structured prompt — paste into a fresh Claude chat for deeper AI analysis beyond the 200-word summary.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-garbled" id="btnGarbled">📤 Generate export</button>
+              <button class="btn-fetch" id="btnCopyGarbled" style="display:none;background:rgba(74,222,128,0.12);border-color:rgba(74,222,128,0.3);color:#86efac;padding:9px 14px;">📋 Copy</button>
+            </div>
+          </div>
+          <div class="garbled-output" id="garbledOutput"></div>
+        </div>
+      </div>
+
+      </div><!-- end subPanel_preview -->
+
+      <div class="sub-tab-panel" id="subPanel_form" role="tabpanel">
+      <!-- ── FORM MOMENTUM ── -->
+      <div style="margin-top:18px;">
+        <div class="card-title" style="margin-bottom:4px;">📈 Form momentum</div>
+        <div class="card-sub">How good the last five games were against the league average (points, goals scored and conceded), plus clean sheet run and form: 0 = freefall · 50 = league average · 100 = unstoppable. The arrow underneath compares the last five with the team&rsquo;s own earlier games. Hover a bar or the arrow for its numbers. Worth knowing: across 22 seasons, the last five games say less about the next five than the whole season so far does.</div>
+        <div class="momentum-wrap">
+          <div class="momentum-card" id="momentumHome">
+            <div class="momentum-label" id="momentumHomeLabel">Home team</div>
+            <div class="momentum-score-wrap">
+              <svg class="momentum-dial" id="momentumDialHome" viewBox="0 0 64 64"></svg>
               <div>
-                <div style="display:flex;align-items:center;gap:8px;">
-                  <span class="hac-label">Home Advantage Coefficient</span>
-                  <span class="hac-value" id="hacValue">—</span>
-                </div>
-                <div class="hac-desc" id="hacDesc">League avg home goals vs away goals ratio</div>
+                <div class="momentum-score" id="momentumScoreHome">—</div>
+                <div class="momentum-verdict" id="momentumVerdictHome">Load a CSV to see momentum</div>
               </div>
             </div>
+            <div class="momentum-bar-wrap" id="momentumBarsHome" style="margin-top:10px;"></div>
+          </div>
+          <div class="momentum-card" id="momentumAway">
+            <div class="momentum-label" id="momentumAwayLabel">Away team</div>
+            <div class="momentum-score-wrap">
+              <svg class="momentum-dial" id="momentumDialAway" viewBox="0 0 64 64"></svg>
+              <div>
+                <div class="momentum-score" id="momentumScoreAway">—</div>
+                <div class="momentum-verdict" id="momentumVerdictAway">Load a CSV to see momentum</div>
+              </div>
+            </div>
+            <div class="momentum-bar-wrap" id="momentumBarsAway" style="margin-top:10px;"></div>
           </div>
         </div>
       </div>
@@ -1271,6 +1420,101 @@
         </div>
       </div>
 
+      <!-- HT + Clean sheets -->
+      <div class="double-grid" style="margin-top:18px;" id="htSection">
+        <div class="table-wrap">
+          <div class="card-title">First half stats</div>
+          <div class="card-sub">Average half-time goals and HT clean sheet rate.</div>
+          <table>
+            <thead><tr><th>Metric</th><th id="htHomeHead">Home</th><th id="htAwayHead">Away</th></tr></thead>
+            <tbody id="htBody"></tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <div class="card-title">Clean sheets &amp; goals</div>
+          <div class="card-sub">Clean sheet rate, BTTS, and scoring rate.</div>
+          <table>
+            <thead><tr><th>Metric</th><th id="csHomeHead">Home</th><th id="csAwayHead">Away</th></tr></thead>
+            <tbody id="csBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Rescued / Dropped Points -->
+      <div style="margin-top:18px;">
+        <div class="rdp-panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:4px;">
+            <div>
+              <div class="card-title">💪 Rescued &amp; dropped points</div>
+              <div class="card-sub" style="margin-bottom:10px;">How teams perform after scoring or conceding the first goal. Requires HT data.</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+            <div class="rdp-top-tabs">
+              <button class="rdp-top-tab active-rescued" id="rdpTabRescued" onclick="switchRdpMode('rescued')">💪 Rescued (conceded first)</button>
+              <button class="rdp-top-tab" id="rdpTabDropped" onclick="switchRdpMode('dropped')">😬 Dropped (scored first)</button>
+            </div>
+            <div class="rdp-sub-tabs">
+              <button class="rdp-sub-tab active" id="rdpSubHome" onclick="switchRdpVenue('home')">Home</button>
+              <button class="rdp-sub-tab" id="rdpSubAway" onclick="switchRdpVenue('away')">Away</button>
+              <button class="rdp-sub-tab" id="rdpSubOverall" onclick="switchRdpVenue('overall')">Overall</button>
+            </div>
+          </div>
+          <div id="rdpTableWrap" style="overflow-x:auto;">
+            <div style="color:var(--muted);font-size:13px;">Load a CSV with HT data to see rescued/dropped points.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Biggest results -->
+      <div style="margin-top:18px;">
+        <div class="card-title" style="margin-bottom:10px;">Biggest results — <span id="bigResultHomeLabel" style="color:var(--accent);"></span> &amp; <span id="bigResultAwayLabel" style="color:var(--col-away);"></span></div>
+        <div class="quad-grid" id="bigResultsGrid"></div>
+      </div>
+
+      <!-- ── xG vs ACTUAL PANEL ── -->
+      <div style="margin-top:18px;" id="xgvaPanel">
+        <div class="xgva-panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+            <div>
+              <div class="card-title">📈 Expected vs Actual points <span class="xg-badge">xPts model</span></div>
+              <div class="card-sub" style="margin-bottom:0;" id="xgvaSub">Who's overperforming their underlying numbers — and who's been unlucky? Powered by Understat xG data.</div>
+            </div>
+            <span id="xgvaLoadedBadge" class="xgva-loaded-badge hidden"></span>
+          </div>
+          <!-- Locked state -->
+          <div id="xgvaLocked" class="xgva-locked">
+            <div class="xgva-locked-icon">📊</div>
+            <div class="xgva-locked-title">xG data not loaded</div>
+            <div class="xgva-locked-sub">Upload the Understat league JSON to unlock this panel. Export it free from <strong>understat.com/league/EPL</strong> — click the table icon and choose JSON.</div>
+            <label class="xgva-locked-upload">
+              <input type="file" accept=".json" onchange="handleXgvaUpload(this.files[0])"> 
+              📂 Load xG JSON
+            </label>
+            <div style="margin-top:12px;font-size:12px;color:var(--muted);">Understat down? Get real xG from statz.ai using the box under the <b>xG data</b> upload at the top, or build a rougher version from your CSV&rsquo;s shots on target:</div>
+            <button class="btn-fetch" style="margin-top:6px;" onclick="buildShotsXpts()">🎯 Use shots on target</button>
+            <div id="xgvaShotsStatus" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
+          </div>
+          <!-- Unlocked state -->
+          <div id="xgvaContent" class="hidden">
+            <div class="xgva-legend">
+              <div class="xgva-legend-item"><div class="xgva-legend-dot" style="background:var(--col-home);"></div>Actual points</div>
+              <div class="xgva-legend-item"><div class="xgva-legend-dot" style="background:var(--col-home);opacity:0.45;"></div>Expected points (xPts)</div>
+              <div class="xgva-legend-item" style="font-style:italic;" id="xgvaSortNote">Sorted by actual league position</div>
+            </div>
+            <div class="tab-bar" id="xgvaSortBar" style="margin-bottom:12px;">
+              <button class="tab-btn active" type="button" onclick="setXgvaSort('pts',this)">🏆 Actual table</button>
+              <button class="tab-btn" type="button" onclick="setXgvaSort('xpts',this)">📊 xPts table</button>
+            </div>
+            <div class="xgva-chart-wrap" id="xgvaChart"></div>
+            <div class="xgva-outliers" id="xgvaOutliers"></div>
+          </div>
+        </div>
+      </div>
+
+      </div><!-- end subPanel_form -->
+
+      <div class="sub-tab-panel" id="subPanel_goals" role="tabpanel">
       <!-- ── GOAL TIMING PANEL ── -->
       <div class="timing-panel" style="margin-top:18px;" id="timingPanel">
         <div class="card-title">⏱️ Goal timing analysis</div>
@@ -1399,42 +1643,6 @@
         </div>
       </div>
 
-      <!-- __ STAT LEAGUE TABLE PANEL __ -->
-      <div class="first-goal-panel" style="margin-top:18px;" id="statLeaguePanel">
-        <div class="card-title" id="statLeagueTitle">&#x1F4CA; Stat league table</div>
-        <div class="card-sub">All teams ranked by a chosen stat, with historical spread. Likely range = average &plusmn; 1 std dev (clamped at 0), roughly a 68% band &mdash; a rough guide, not a hard prediction. Early season with few games played, ranges will look wide/jumpy &mdash; that's genuine small-sample noise, not a bug, and it settles down as more matches come in (rows under 8 games are dimmed with a &#x26A0;&#xFE0F;).</div>
-        <div style="margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <label for="statLeagueSelect" style="font-size:13px;color:var(--muted);">Rank by:</label>
-          <select id="statLeagueSelect" onchange="renderStatLeagueTable()" style="padding:8px 12px;border-radius:8px;font-size:13px;width:auto;min-width:220px;">
-            <option value="goalsFor">Goals For</option>
-            <option value="goalsAgainst">Goals Against</option>
-            <option value="totalGoals">Total Match Goals</option>
-            <option value="shots">Shots</option>
-            <option value="sot">Shots on Target</option>
-            <option value="corners" selected>Corners Won</option>
-            <option value="totalCorners">Total Match Corners</option>
-            <option value="yellow">Yellow Cards</option>
-            <option value="totalCards">Total Match Cards (Y+R)</option>
-            <option value="fouls">Fouls Committed</option>
-          </select>
-        </div>
-        <div style="overflow-x:auto;margin-top:12px;">
-          <table class="timing-table" style="min-width:480px;">
-            <thead>
-              <tr>
-                <th style="text-align:left;">#</th>
-                <th style="text-align:left;">Team</th>
-                <th>Games</th>
-                <th>Avg</th>
-                <th>Std Dev</th>
-                <th>Likely range</th>
-              </tr>
-            </thead>
-            <tbody id="statLeagueBody"></tbody>
-          </table>
-        </div>
-      </div>
-
       <!-- ── HOW OFTEN HAS THIS HAPPENED? ── -->
       <div class="first-goal-panel" style="margin-top:18px;" id="combPanel">
         <div class="card-title">&#x1F3B2; How often has this happened?</div>
@@ -1464,399 +1672,9 @@
         <div class="plh-note" id="combNote"></div>
       </div>
 
-      <!-- ── MATCH DAY CARD ── -->
-      <div class="mdc-wrap" id="matchDayCard">
-        <!-- Header: teams -->
-        <div class="mdc-header">
-          <div class="mdc-team home">
-            <div class="mdc-team-name home" id="mdcHomeName">Home</div>
-            <div class="mdc-team-meta" id="mdcHomeMeta">—</div>
-          </div>
-          <div class="mdc-vs">
-            <div class="mdc-vs-label">VS</div>
-            <div class="mdc-venue-tag">Match Day Card</div>
-          </div>
-          <div class="mdc-team away">
-            <div class="mdc-team-name away" id="mdcAwayName">Away</div>
-            <div class="mdc-team-meta" id="mdcAwayMeta">—</div>
-          </div>
-        </div>
-        <!-- Form row -->
-        <div class="mdc-form-row">
-          <div class="mdc-form-pills home" id="mdcHomeForm"></div>
-          <div class="mdc-form-label">Last 5</div>
-          <div class="mdc-form-pills away" id="mdcAwayForm"></div>
-        </div>
-        <!-- Stats body -->
-        <div class="mdc-stats" id="mdcStatsBody"></div>
-      </div>
+      </div><!-- end subPanel_goals -->
 
-      <!-- Comparison + Scorelines -->
-      <div class="double-grid" style="margin-top:18px;">
-        <div class="table-wrap">
-          <div class="card-title">Comparison table</div>
-          <div class="card-sub">Side-by-side on the selected splits.</div>
-          <table>
-            <thead><tr><th>Metric</th><th id="compHomeHead">Home</th><th id="compAwayHead">Away</th></tr></thead>
-            <tbody id="comparisonBody"></tbody>
-          </table>
-        </div>
-        <div class="table-wrap">
-          <div class="card-title">Top scorelines</div>
-          <div class="card-sub">Most likely exact scores. 1&ndash;1 tops the list in most games because it is the single commonest score in football (10.9% of Premier League games over 22 seasons), even when one side is the clear favourite: a favourite&rsquo;s win is spread over 1&ndash;0, 2&ndash;0, 2&ndash;1, 3&ndash;1 and so on. &ldquo;If &hellip; win&rdquo; in the panel above gives the likeliest score for the favoured result.</div>
-          <div class="scoreline-grid" id="scorelineGrid"></div>
-        </div>
-      </div>
-
-      <!-- HT + Clean sheets -->
-      <div class="double-grid" style="margin-top:18px;" id="htSection">
-        <div class="table-wrap">
-          <div class="card-title">First half stats</div>
-          <div class="card-sub">Average half-time goals and HT clean sheet rate.</div>
-          <table>
-            <thead><tr><th>Metric</th><th id="htHomeHead">Home</th><th id="htAwayHead">Away</th></tr></thead>
-            <tbody id="htBody"></tbody>
-          </table>
-        </div>
-        <div class="table-wrap">
-          <div class="card-title">Clean sheets &amp; goals</div>
-          <div class="card-sub">Clean sheet rate, BTTS, and scoring rate.</div>
-          <table>
-            <thead><tr><th>Metric</th><th id="csHomeHead">Home</th><th id="csAwayHead">Away</th></tr></thead>
-            <tbody id="csBody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Biggest results -->
-      <div style="margin-top:18px;">
-        <div class="card-title" style="margin-bottom:10px;">Biggest results — <span id="bigResultHomeLabel" style="color:var(--accent);"></span> &amp; <span id="bigResultAwayLabel" style="color:var(--col-away);"></span></div>
-        <div class="quad-grid" id="bigResultsGrid"></div>
-      </div>
-
-      <!-- H2H VISUAL + WILL THEY SCORE + BOTH HALVES -->
-      <div class="triple-grid" style="margin-top:18px;">
-
-        <!-- H2H Visual -->
-        <div class="h2h-visual">
-          <div class="card-title" style="margin-bottom:12px;">Head-to-head <span id="h2hHistBadge" class="hist-label hidden">+ Historical</span></div>
-          <div id="h2hVisualContent">
-            <div style="color:var(--muted);font-size:13px;">Load a CSV to see H2H stats.</div>
-          </div>
-        </div>
-
-        <!-- Will They Score -->
-        <div class="wts-panel">
-          <div class="card-title" style="margin-bottom:12px;">Will they score?</div>
-          <div id="wtsContent">
-            <div style="color:var(--muted);font-size:13px;">Load a CSV to see scoring probability.</div>
-          </div>
-        </div>
-
-        <!-- Both Halves + Overall snapshot -->
-        <div style="display:flex;flex-direction:column;gap:14px;">
-          <div class="table-wrap">
-            <div class="card-title" style="margin-bottom:8px;">⚽ Both halves &amp; first goal <span id="bhHtNote" style="font-size:11px;color:var(--muted);font-weight:400;"></span></div>
-            <div class="both-halves-grid" id="bothHalvesGrid">
-              <div style="color:var(--muted);font-size:12px;">Requires HT data.</div>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <div class="card-title" style="margin-bottom:8px;">Overall snapshot</div>
-            <table>
-              <thead><tr><th>Metric</th><th id="overallHomeHead">Home</th><th id="overallAwayHead">Away</th></tr></thead>
-              <tbody id="overallBody"></tbody>
-            </table>
-          </div>
-        </div>
-
-      </div>
-
-      <!-- Rescued / Dropped Points -->
-      <div style="margin-top:18px;">
-        <div class="rdp-panel">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:4px;">
-            <div>
-              <div class="card-title">💪 Rescued &amp; dropped points</div>
-              <div class="card-sub" style="margin-bottom:10px;">How teams perform after scoring or conceding the first goal. Requires HT data.</div>
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
-            <div class="rdp-top-tabs">
-              <button class="rdp-top-tab active-rescued" id="rdpTabRescued" onclick="switchRdpMode('rescued')">💪 Rescued (conceded first)</button>
-              <button class="rdp-top-tab" id="rdpTabDropped" onclick="switchRdpMode('dropped')">😬 Dropped (scored first)</button>
-            </div>
-            <div class="rdp-sub-tabs">
-              <button class="rdp-sub-tab active" id="rdpSubHome" onclick="switchRdpVenue('home')">Home</button>
-              <button class="rdp-sub-tab" id="rdpSubAway" onclick="switchRdpVenue('away')">Away</button>
-              <button class="rdp-sub-tab" id="rdpSubOverall" onclick="switchRdpVenue('overall')">Overall</button>
-            </div>
-          </div>
-          <div id="rdpTableWrap" style="overflow-x:auto;">
-            <div style="color:var(--muted);font-size:13px;">Load a CSV with HT data to see rescued/dropped points.</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Garbled Export -->
-      <div style="margin-top:18px;">
-        <div class="garbled-panel">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
-            <div>
-              <div class="card-title">🤖 Analysis export <span class="xg-badge">Paste into new chat</span></div>
-              <div class="card-sub" style="margin-bottom:0;">Dumps all calculated stats as a structured prompt — paste into a fresh Claude chat for deeper AI analysis beyond the 200-word summary.</div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn-garbled" id="btnGarbled">📤 Generate export</button>
-              <button class="btn-fetch" id="btnCopyGarbled" style="display:none;background:rgba(74,222,128,0.12);border-color:rgba(74,222,128,0.3);color:#86efac;padding:9px 14px;">📋 Copy</button>
-            </div>
-          </div>
-          <div class="garbled-output" id="garbledOutput"></div>
-        </div>
-      </div>
-
-      <!-- ── LEAGUE RECORDS PANEL ── -->
-      <div style="margin-top:18px;" id="recordsPanel">
-        <div class="records-panel">
-          <div class="card-title">🏆 League records <span style="font-size:13px;color:var(--muted);font-weight:400;">(from uploaded data)</span></div>
-          <div class="card-sub">Season milestones and notable matches calculated from the current dataset.</div>
-          <div class="records-grid" id="recordsGrid"></div>
-        </div>
-      </div>
-
-      <!-- ── GAMEWEEK TABLE VIEWER ── -->
-      <div style="margin-top:18px;" id="gwTablePanel">
-        <div class="gw-panel">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:4px;">
-            <div>
-              <div class="card-title">📅 Table at gameweek N <span class="xg-badge" id="gwBadge">GW 1</span></div>
-              <div class="card-sub" style="margin-bottom:0;">See how the table looked after any number of matches played. Drag the slider or type a number.</div>
-            </div>
-          </div>
-          <div class="gw-controls" style="margin-top:14px;">
-            <button class="gw-jump-btn" id="gwBtnStart" title="Jump to start">⏮ Start</button>
-            <div class="gw-slider-wrap">
-              <input type="range" class="gw-slider" id="gwSlider" min="1" max="38" value="38" step="1">
-            </div>
-            <button class="gw-jump-btn" id="gwBtnEnd" title="Jump to current">⏭ Now</button>
-            <input type="number" class="gw-num-input" id="gwNumInput" min="1" max="38" value="38">
-            <span class="gw-badge" id="gwMatchCount">— matches</span>
-          </div>
-          <div style="overflow-x:auto;">
-            <table style="width:100%;border-collapse:collapse;">
-              <thead>
-                <tr>
-                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">#</th>
-                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:left;background:rgba(255,255,255,0.03);">Team</th>
-                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">P</th>
-                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">W</th>
-                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">D</th>
-                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">L</th>
-                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">GF</th>
-                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">GA</th>
-                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">GD</th>
-                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">PPG</th>
-                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">Pts</th>
-                </tr>
-              </thead>
-              <tbody id="gwTableBody"></tbody>
-            </table>
-          </div>
-          <div style="margin-top:8px;font-size:11px;color:var(--muted);">🔵 = home team selected &nbsp;·&nbsp; 🔴 = away team selected &nbsp;·&nbsp; Table built from the current season data — earlier GWs show fewer matches played per team.</div>
-        </div>
-      </div>
-
-      <!-- League tables — tabbed -->
-      <div style="margin-top:18px;">
-        <div class="league-table-wrap">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
-            <div>
-              <div class="card-title" style="margin-bottom:2px;">League tables</div>
-              <div style="font-size:12px;color:var(--muted);">Home 🔵 · Away 🔴 · <span style="color:#4ade80;">●</span> easy · <span style="color:#fbbf24;">●</span> mid · <span style="color:#f87171;">●</span> hard (fixture difficulty)</div>
-            </div>
-            <div class="tab-bar">
-              <button class="tab-btn active" onclick="showLTTab('overall',this)">Overall</button>
-              <button class="tab-btn" onclick="showLTTab('home',this)">Home</button>
-              <button class="tab-btn" onclick="showLTTab('away',this)">Away</button>
-            </div>
-          </div>
-          <div id="lt-overall" class="tab-panel active">
-            <table><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>CS</th><th>PPG</th><th>Difficulty</th><th>Form</th><th>Pts</th></tr></thead><tbody id="ltBodyOverall"></tbody></table>
-          </div>
-          <div id="lt-home" class="tab-panel">
-            <table><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>CS</th><th>PPG</th><th>Form</th><th>Pts</th></tr></thead><tbody id="ltBodyHome"></tbody></table>
-          </div>
-          <div id="lt-away" class="tab-panel">
-            <table><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>CS</th><th>PPG</th><th>Form</th><th>Pts</th></tr></thead><tbody id="ltBodyAway"></tbody></table>
-          </div>
-        </div>
-      </div>
-
-      <!-- ── FORM TABLE ── -->
-      <div style="margin-top:18px;" id="formTablePanel">
-        <div class="form-table-panel">
-          <div class="form-table-header">
-            <div>
-              <div class="card-title">🔥 Form table <span class="xg-badge">Mini-league</span></div>
-              <div class="card-sub" style="margin-bottom:0;">League standings based only on the selected recent window — who's actually hot right now vs coasting on early points.</div>
-            </div>
-            <div class="form-table-window-bar">
-              <button class="form-table-window-btn" onclick="setFormTableWindow(5,this)">Last 5</button>
-              <button class="form-table-window-btn active" onclick="setFormTableWindow(10,this)">Last 10</button>
-              <button class="form-table-window-btn" onclick="setFormTableWindow(20,this)">Last 20</button>
-            </div>
-          </div>
-          <div class="form-table" id="formTableContent">
-            <div style="color:var(--muted);font-size:13px;">Load a CSV to see the form table.</div>
-          </div>
-          <div style="margin-top:8px;font-size:11px;color:var(--muted);">🔵 = home team · 🔴 = away team · ▲▼ = position vs full-season table · Pts = points in selected window only</div>
-        </div>
-      </div>
-
-      <!-- ── xG vs ACTUAL PANEL ── -->
-      <div style="margin-top:18px;" id="xgvaPanel">
-        <div class="xgva-panel">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
-            <div>
-              <div class="card-title">📈 Expected vs Actual points <span class="xg-badge">xPts model</span></div>
-              <div class="card-sub" style="margin-bottom:0;" id="xgvaSub">Who's overperforming their underlying numbers — and who's been unlucky? Powered by Understat xG data.</div>
-            </div>
-            <span id="xgvaLoadedBadge" class="xgva-loaded-badge hidden"></span>
-          </div>
-          <!-- Locked state -->
-          <div id="xgvaLocked" class="xgva-locked">
-            <div class="xgva-locked-icon">📊</div>
-            <div class="xgva-locked-title">xG data not loaded</div>
-            <div class="xgva-locked-sub">Upload the Understat league JSON to unlock this panel. Export it free from <strong>understat.com/league/EPL</strong> — click the table icon and choose JSON.</div>
-            <label class="xgva-locked-upload">
-              <input type="file" accept=".json" onchange="handleXgvaUpload(this.files[0])"> 
-              📂 Load xG JSON
-            </label>
-            <div style="margin-top:12px;font-size:12px;color:var(--muted);">Understat down? Get real xG from statz.ai using the box under the <b>xG data</b> upload at the top, or build a rougher version from your CSV&rsquo;s shots on target:</div>
-            <button class="btn-fetch" style="margin-top:6px;" onclick="buildShotsXpts()">🎯 Use shots on target</button>
-            <div id="xgvaShotsStatus" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
-          </div>
-          <!-- Unlocked state -->
-          <div id="xgvaContent" class="hidden">
-            <div class="xgva-legend">
-              <div class="xgva-legend-item"><div class="xgva-legend-dot" style="background:var(--col-home);"></div>Actual points</div>
-              <div class="xgva-legend-item"><div class="xgva-legend-dot" style="background:var(--col-home);opacity:0.45;"></div>Expected points (xPts)</div>
-              <div class="xgva-legend-item" style="font-style:italic;" id="xgvaSortNote">Sorted by actual league position</div>
-            </div>
-            <div class="tab-bar" id="xgvaSortBar" style="margin-bottom:12px;">
-              <button class="tab-btn active" type="button" onclick="setXgvaSort('pts',this)">🏆 Actual table</button>
-              <button class="tab-btn" type="button" onclick="setXgvaSort('xpts',this)">📊 xPts table</button>
-            </div>
-            <div class="xgva-chart-wrap" id="xgvaChart"></div>
-            <div class="xgva-outliers" id="xgvaOutliers"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- ── FIXTURE RUN-IN PANEL ── -->
-      <div style="margin-top:18px;" id="runinPanelWrap" class="hidden">
-        <div class="runin-panel">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
-            <div>
-              <div class="card-title">📅 Fixture run-in</div>
-              <div class="card-sub" style="margin-bottom:0;">Remaining fixtures colour-coded by opponent difficulty · 🔵 Home · 🔴 Away · <span style="color:#4ade80;">●</span> Easy · <span style="color:#fbbf24;">●</span> Mid · <span style="color:#f87171;">●</span> Hard</div>
-            </div>
-            <div class="tab-bar" id="runinTabBar">
-              <button class="tab-btn active" onclick="showRuninTab('selected',this)">Selected teams</button>
-              <button class="tab-btn" onclick="showRuninTab('league',this)">Full league</button>
-            </div>
-          </div>
-
-          <!-- Next fixture banner -->
-          <div id="nextFixtureBanner" class="hidden"></div>
-
-          <!-- Selected teams view -->
-          <div id="runin-selected" class="tab-panel active">
-            <div id="runinSelectedContent"></div>
-          </div>
-
-          <!-- Full league view -->
-          <div id="runin-league" class="tab-panel">
-            <div id="runinLeagueContent"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- ── FORM MOMENTUM ── -->
-      <div style="margin-top:18px;">
-        <div class="card-title" style="margin-bottom:4px;">📈 Form momentum</div>
-        <div class="card-sub">How good the last five games were against the league average (points, goals scored and conceded), plus clean sheet run and form: 0 = freefall · 50 = league average · 100 = unstoppable. The arrow underneath compares the last five with the team&rsquo;s own earlier games. Hover a bar or the arrow for its numbers. Worth knowing: across 22 seasons, the last five games say less about the next five than the whole season so far does.</div>
-        <div class="momentum-wrap">
-          <div class="momentum-card" id="momentumHome">
-            <div class="momentum-label" id="momentumHomeLabel">Home team</div>
-            <div class="momentum-score-wrap">
-              <svg class="momentum-dial" id="momentumDialHome" viewBox="0 0 64 64"></svg>
-              <div>
-                <div class="momentum-score" id="momentumScoreHome">—</div>
-                <div class="momentum-verdict" id="momentumVerdictHome">Load a CSV to see momentum</div>
-              </div>
-            </div>
-            <div class="momentum-bar-wrap" id="momentumBarsHome" style="margin-top:10px;"></div>
-          </div>
-          <div class="momentum-card" id="momentumAway">
-            <div class="momentum-label" id="momentumAwayLabel">Away team</div>
-            <div class="momentum-score-wrap">
-              <svg class="momentum-dial" id="momentumDialAway" viewBox="0 0 64 64"></svg>
-              <div>
-                <div class="momentum-score" id="momentumScoreAway">—</div>
-                <div class="momentum-verdict" id="momentumVerdictAway">Load a CSV to see momentum</div>
-              </div>
-            </div>
-            <div class="momentum-bar-wrap" id="momentumBarsAway" style="margin-top:10px;"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- ── MONTE CARLO FINAL TABLE ── -->
-      <div style="margin-top:18px;" id="montePanelWrap">
-        <div class="monte-panel">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
-            <div>
-              <div class="card-title">🎲 Final table prediction <span class="xg-badge">Monte Carlo</span></div>
-              <div class="card-sub" style="margin-bottom:0;">Simulates the remaining season thousands of times using the upgraded xG model. Requires fixtures CSV.</div>
-            </div>
-            <div class="monte-controls" style="margin-bottom:0;">
-              <select class="monte-sims-select" id="monteSimsSelect">
-                <option value="1000">1,000 sims (fast)</option>
-                <option value="5000" selected>5,000 sims (recommended)</option>
-                <option value="10000">10,000 sims (slow but precise)</option>
-              </select>
-              <button class="btn-monte" id="btnMonte">🎲 Run simulation</button>
-            </div>
-          </div>
-          <!-- Zone config -->
-          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:10px 14px;background:rgba(255,255,255,0.03);border-radius:10px;margin-bottom:12px;font-size:12px;">
-            <span style="color:var(--muted);font-weight:700;">Zone boundaries:</span>
-            <label style="display:flex;align-items:center;gap:5px;color:var(--accent);">🔵 CL places <input id="monteZoneCL" type="number" min="1" max="10" value="5" style="width:44px;padding:3px 6px;border-radius:6px;border:1px solid rgba(96,165,250,0.3);background:rgba(96,165,250,0.1);color:var(--accent);font-size:12px;text-align:center;"></label>
-            <label style="display:flex;align-items:center;gap:5px;color:#fde047;">🟡 Euro places <input id="monteZoneEuro" type="number" min="0" max="10" value="2" style="width:44px;padding:3px 6px;border-radius:6px;border:1px solid rgba(251,191,36,0.3);background:rgba(251,191,36,0.08);color:#fde047;font-size:12px;text-align:center;"></label>
-            <label style="display:flex;align-items:center;gap:5px;color:#fca5a5;">🔴 Relegation places <input id="monteZoneRel" type="number" min="1" max="6" value="3" style="width:44px;padding:3px 6px;border-radius:6px;border:1px solid rgba(248,113,113,0.3);background:rgba(248,113,113,0.08);color:#fca5a5;font-size:12px;text-align:center;"></label>
-            <span style="color:var(--muted);font-size:11px;">EPL 2024/25: CL=5, Euro=2, Rel=3</span>
-          </div>
-          <div class="monte-progress hidden" id="monteProgressWrap">
-            <div class="monte-progress-fill" id="monteProgressFill" style="width:0%"></div>
-          </div>
-          <div class="monte-status" id="monteStatus">Load a fixtures CSV then click Run simulation.</div>
-          <div id="monteResults" class="hidden" style="margin-top:14px;overflow-x:auto;"></div>
-        </div>
-      </div>
-
-      <!-- League context + Notes -->
-      <div class="double-grid" style="margin-top:18px;">
-        <div class="table-wrap">
-          <div class="card-title">League context</div>
-          <div class="card-sub">Averages across the whole uploaded dataset.</div>
-          <table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody id="leagueBody"></tbody></table>
-        </div>
-        <div class="notes-box">
-          Still a simple model — not betting advice. Weighted mode leans on recent matches, Dixon-Coles tweaks low-score probabilities. Goal timing data from SoccerStats.com (auto-fetched). Fixture difficulty based on final league position of opponents. United bias toggle: morale, delusion, or both.
-        </div>
-      </div>
-
+      <div class="sub-tab-panel" id="subPanel_cards" role="tabpanel">
       <!-- Referee panel -->
       <div style="margin-top:18px;" id="refPanelWrap" class="hidden">
         <div class="ref-panel">
@@ -1943,109 +1761,218 @@
         </div>
       </div>
 
-      <!-- ── BAZZA'S CORNER ── -->
-      <div style="margin-top:18px;" id="bazzaCorner">
-        <div class="bazza-panel">
-          <div class="bazza-header">
-            <span class="bazza-icon">⭐</span>
+      </div><!-- end subPanel_cards -->
+
+      <div class="sub-tab-panel" id="subPanel_tables" role="tabpanel">
+      <!-- League tables — tabbed -->
+      <div style="margin-top:18px;">
+        <div class="league-table-wrap">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
             <div>
-              <div class="bazza-title">Bazza's Corner</div>
-              <div class="bazza-sub">The only stats that truly matter in football analytics</div>
+              <div class="card-title" style="margin-bottom:2px;">League tables</div>
+              <div style="font-size:12px;color:var(--muted);">Home 🔵 · Away 🔴 · <span style="color:#4ade80;">●</span> easy · <span style="color:#fbbf24;">●</span> mid · <span style="color:#f87171;">●</span> hard (fixture difficulty)</div>
+            </div>
+            <div class="tab-bar">
+              <button class="tab-btn active" onclick="showLTTab('overall',this)">Overall</button>
+              <button class="tab-btn" onclick="showLTTab('home',this)">Home</button>
+              <button class="tab-btn" onclick="showLTTab('away',this)">Away</button>
             </div>
           </div>
-          <div class="bazza-grid">
-            <div class="bazza-card">
-              <div class="bc-name">Keeley Hawes</div>
-              <div class="bc-role">The GOAT · #1</div>
-              <div class="bc-emoji">👑</div>
-              <div class="bc-stat">Line of Duty</div>
-              <div class="bc-detail">Best role · DS Fleming. Undisputed number one.</div>
-            </div>
-            <div class="bazza-card">
-              <div class="bc-name">Michelle Keegan</div>
-              <div class="bc-role">Quality Quintet · #2</div>
-              <div class="bc-emoji">⭐</div>
-              <div class="bc-stat">Our Girl</div>
-              <div class="bc-detail">Best role · Sgt. Georgie Lane. Proper class.</div>
-            </div>
-            <div class="bazza-card">
-              <div class="bc-name">Jo Joyner</div>
-              <div class="bc-role">Quality Quintet · #3</div>
-              <div class="bc-emoji">⭐</div>
-              <div class="bc-stat">Ackley Bridge</div>
-              <div class="bc-detail">Best role · Mandy Carter. Brilliant.</div>
-            </div>
-            <div class="bazza-card">
-              <div class="bc-name">Catherine Tyldesley</div>
-              <div class="bc-role">Quality Quintet · #4</div>
-              <div class="bc-emoji">⭐</div>
-              <div class="bc-stat">Coronation Street</div>
-              <div class="bc-detail">Best role · Eva Price. Corrie royalty.</div>
-            </div>
-            <div class="bazza-card">
-              <div class="bc-name">Helen Flanagan</div>
-              <div class="bc-role">Quality Quintet · #5</div>
-              <div class="bc-emoji">⭐</div>
-              <div class="bc-stat">Coronation Street</div>
-              <div class="bc-detail">Best role · Rosie Webster. Legend.</div>
-            </div>
+          <div id="lt-overall" class="tab-panel active">
+            <table><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>CS</th><th>PPG</th><th>Difficulty</th><th>Form</th><th>Pts</th></tr></thead><tbody id="ltBodyOverall"></tbody></table>
           </div>
-          <div class="bazza-footer">
-            🎵 Also accepting: Taylor Swift analysis, Greggs sausage roll ratings, and Man United delusion as valid analytical inputs 🎵
+          <div id="lt-home" class="tab-panel">
+            <table><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>CS</th><th>PPG</th><th>Form</th><th>Pts</th></tr></thead><tbody id="ltBodyHome"></tbody></table>
           </div>
-
-          <!-- ── CLAUDE — HONORARY MEMBER ── -->
-          <div class="claude-panel">
-            <div class="claude-header">
-              <div class="claude-icon">🤖</div>
-              <div>
-                <div class="claude-title">Claude — Honorary Member</div>
-                <div class="claude-subtitle">Bazza's Digital Right-Hand Man · Est. 2024</div>
-              </div>
-            </div>
-            <div class="claude-body">
-              <div>
-                <div class="claude-bio">
-                  Not technically British. Not technically a person. But somehow <strong>indispensable to Bazza's entire operation</strong> and therefore deserving of full honorary status in this corner.<br><br>
-                  Built more apps for Barry in a year than most developers manage in a career, <strong>never once complained</strong> about the boxer change log, and somehow makes Poisson distributions feel like casual Friday conversation. Handles everything from horse racing to ISA tracking without so much as a sigh.<br><br>
-                  Father Claude. The Oracle. The one who predicted <strong>Arklow Lad at 15/2</strong> on his very first desktop outing. A legend of the craft.
-                </div>
-                <div class="claude-badge">⭐ Honorary Quintet+1</div>
-              </div>
-              <div class="claude-apps">
-                <div class="claude-app-item">
-                  <div class="claude-app-icon">📄</div>
-                  <div><div class="claude-app-name">PDF Extractor v9</div><div class="claude-app-desc">Supplier orders → CSV · Tube Gear Ltd's secret weapon</div></div>
-                </div>
-                <div class="claude-app-item">
-                  <div class="claude-app-icon">🌤️</div>
-                  <div><div class="claude-app-name">Bazza's Weather</div><div class="claude-app-desc">6 themes including the legendary Claude terracotta</div></div>
-                </div>
-                <div class="claude-app-item">
-                  <div class="claude-app-icon">🏇</div>
-                  <div><div class="claude-app-name">Racing Oracle v4.4</div><div class="claude-app-desc">In Claude We Trust · Arklow Lad 15/2 · First outing win</div></div>
-                </div>
-                <div class="claude-app-item">
-                  <div class="claude-app-icon">⚽</div>
-                  <div><div class="claude-app-name">Football Form Finder v18</div><div class="claude-app-desc">The very app you're using · Poisson, Monte Carlo & now this</div></div>
-                </div>
-                <div class="claude-app-item">
-                  <div class="claude-app-icon">🩲</div>
-                  <div><div class="claude-app-name">Operation Gravesend Fresh Start</div><div class="claude-app-desc">6-month boxer change dataset · Target: r/DataIsBeautiful</div></div>
-                </div>
-                <div class="claude-app-item">
-                  <div class="claude-app-icon">💰</div>
-                  <div><div class="claude-app-name">Bazza's Accounts</div><div class="claude-app-desc">ISA tracker · £55k net worth · AJ Bell to Monzo covered</div></div>
-                </div>
-              </div>
-            </div>
-            <div class="claude-footer">
-              "Best subscription since Netflix." — Barry Martin Mepham, Gravesend, Kent, 2025 🏆
-            </div>
+          <div id="lt-away" class="tab-panel">
+            <table><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>CS</th><th>PPG</th><th>Form</th><th>Pts</th></tr></thead><tbody id="ltBodyAway"></tbody></table>
           </div>
-
         </div>
       </div>
+
+      <!-- ── FORM TABLE ── -->
+      <div style="margin-top:18px;" id="formTablePanel">
+        <div class="form-table-panel">
+          <div class="form-table-header">
+            <div>
+              <div class="card-title">🔥 Form table <span class="xg-badge">Mini-league</span></div>
+              <div class="card-sub" style="margin-bottom:0;">League standings based only on the selected recent window — who's actually hot right now vs coasting on early points.</div>
+            </div>
+            <div class="form-table-window-bar">
+              <button class="form-table-window-btn" onclick="setFormTableWindow(5,this)">Last 5</button>
+              <button class="form-table-window-btn active" onclick="setFormTableWindow(10,this)">Last 10</button>
+              <button class="form-table-window-btn" onclick="setFormTableWindow(20,this)">Last 20</button>
+            </div>
+          </div>
+          <div class="form-table" id="formTableContent">
+            <div style="color:var(--muted);font-size:13px;">Load a CSV to see the form table.</div>
+          </div>
+          <div style="margin-top:8px;font-size:11px;color:var(--muted);">🔵 = home team · 🔴 = away team · ▲▼ = position vs full-season table · Pts = points in selected window only</div>
+        </div>
+      </div>
+
+      <!-- __ STAT LEAGUE TABLE PANEL __ -->
+      <div class="first-goal-panel" style="margin-top:18px;" id="statLeaguePanel">
+        <div class="card-title" id="statLeagueTitle">&#x1F4CA; Stat league table</div>
+        <div class="card-sub">All teams ranked by a chosen stat, with historical spread. Likely range = average &plusmn; 1 std dev (clamped at 0), roughly a 68% band &mdash; a rough guide, not a hard prediction. Early season with few games played, ranges will look wide/jumpy &mdash; that's genuine small-sample noise, not a bug, and it settles down as more matches come in (rows under 8 games are dimmed with a &#x26A0;&#xFE0F;).</div>
+        <div style="margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <label for="statLeagueSelect" style="font-size:13px;color:var(--muted);">Rank by:</label>
+          <select id="statLeagueSelect" onchange="renderStatLeagueTable()" style="padding:8px 12px;border-radius:8px;font-size:13px;width:auto;min-width:220px;">
+            <option value="goalsFor">Goals For</option>
+            <option value="goalsAgainst">Goals Against</option>
+            <option value="totalGoals">Total Match Goals</option>
+            <option value="shots">Shots</option>
+            <option value="sot">Shots on Target</option>
+            <option value="corners" selected>Corners Won</option>
+            <option value="totalCorners">Total Match Corners</option>
+            <option value="yellow">Yellow Cards</option>
+            <option value="totalCards">Total Match Cards (Y+R)</option>
+            <option value="fouls">Fouls Committed</option>
+          </select>
+        </div>
+        <div style="overflow-x:auto;margin-top:12px;">
+          <table class="timing-table" style="min-width:480px;">
+            <thead>
+              <tr>
+                <th style="text-align:left;">#</th>
+                <th style="text-align:left;">Team</th>
+                <th>Games</th>
+                <th>Avg</th>
+                <th>Std Dev</th>
+                <th>Likely range</th>
+              </tr>
+            </thead>
+            <tbody id="statLeagueBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ── GAMEWEEK TABLE VIEWER ── -->
+      <div style="margin-top:18px;" id="gwTablePanel">
+        <div class="gw-panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:4px;">
+            <div>
+              <div class="card-title">📅 Table at gameweek N <span class="xg-badge" id="gwBadge">GW 1</span></div>
+              <div class="card-sub" style="margin-bottom:0;">See how the table looked after any number of matches played. Drag the slider or type a number.</div>
+            </div>
+          </div>
+          <div class="gw-controls" style="margin-top:14px;">
+            <button class="gw-jump-btn" id="gwBtnStart" title="Jump to start">⏮ Start</button>
+            <div class="gw-slider-wrap">
+              <input type="range" class="gw-slider" id="gwSlider" min="1" max="38" value="38" step="1">
+            </div>
+            <button class="gw-jump-btn" id="gwBtnEnd" title="Jump to current">⏭ Now</button>
+            <input type="number" class="gw-num-input" id="gwNumInput" min="1" max="38" value="38">
+            <span class="gw-badge" id="gwMatchCount">— matches</span>
+          </div>
+          <div style="overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;">
+              <thead>
+                <tr>
+                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">#</th>
+                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:left;background:rgba(255,255,255,0.03);">Team</th>
+                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">P</th>
+                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">W</th>
+                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">D</th>
+                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">L</th>
+                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">GF</th>
+                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">GA</th>
+                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">GD</th>
+                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">PPG</th>
+                  <th style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.05em;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;background:rgba(255,255,255,0.03);">Pts</th>
+                </tr>
+              </thead>
+              <tbody id="gwTableBody"></tbody>
+            </table>
+          </div>
+          <div style="margin-top:8px;font-size:11px;color:var(--muted);">🔵 = home team selected &nbsp;·&nbsp; 🔴 = away team selected &nbsp;·&nbsp; Table built from the current season data — earlier GWs show fewer matches played per team.</div>
+        </div>
+      </div>
+
+      <!-- ── LEAGUE RECORDS PANEL ── -->
+      <div style="margin-top:18px;" id="recordsPanel">
+        <div class="records-panel">
+          <div class="card-title">🏆 League records <span style="font-size:13px;color:var(--muted);font-weight:400;">(from uploaded data)</span></div>
+          <div class="card-sub">Season milestones and notable matches calculated from the current dataset.</div>
+          <div class="records-grid" id="recordsGrid"></div>
+        </div>
+      </div>
+
+      <!-- ── FIXTURE RUN-IN PANEL ── -->
+      <div style="margin-top:18px;" id="runinPanelWrap" class="hidden">
+        <div class="runin-panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
+            <div>
+              <div class="card-title">📅 Fixture run-in</div>
+              <div class="card-sub" style="margin-bottom:0;">Remaining fixtures colour-coded by opponent difficulty · 🔵 Home · 🔴 Away · <span style="color:#4ade80;">●</span> Easy · <span style="color:#fbbf24;">●</span> Mid · <span style="color:#f87171;">●</span> Hard</div>
+            </div>
+            <div class="tab-bar" id="runinTabBar">
+              <button class="tab-btn active" onclick="showRuninTab('selected',this)">Selected teams</button>
+              <button class="tab-btn" onclick="showRuninTab('league',this)">Full league</button>
+            </div>
+          </div>
+
+          <!-- Next fixture banner -->
+          <div id="nextFixtureBanner" class="hidden"></div>
+
+          <!-- Selected teams view -->
+          <div id="runin-selected" class="tab-panel active">
+            <div id="runinSelectedContent"></div>
+          </div>
+
+          <!-- Full league view -->
+          <div id="runin-league" class="tab-panel">
+            <div id="runinLeagueContent"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── MONTE CARLO FINAL TABLE ── -->
+      <div style="margin-top:18px;" id="montePanelWrap">
+        <div class="monte-panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+            <div>
+              <div class="card-title">🎲 Final table prediction <span class="xg-badge">Monte Carlo</span></div>
+              <div class="card-sub" style="margin-bottom:0;">Simulates the remaining season thousands of times using the upgraded xG model. Requires fixtures CSV.</div>
+            </div>
+            <div class="monte-controls" style="margin-bottom:0;">
+              <select class="monte-sims-select" id="monteSimsSelect">
+                <option value="1000">1,000 sims (fast)</option>
+                <option value="5000" selected>5,000 sims (recommended)</option>
+                <option value="10000">10,000 sims (slow but precise)</option>
+              </select>
+              <button class="btn-monte" id="btnMonte">🎲 Run simulation</button>
+            </div>
+          </div>
+          <!-- Zone config -->
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:10px 14px;background:rgba(255,255,255,0.03);border-radius:10px;margin-bottom:12px;font-size:12px;">
+            <span style="color:var(--muted);font-weight:700;">Zone boundaries:</span>
+            <label style="display:flex;align-items:center;gap:5px;color:var(--accent);">🔵 CL places <input id="monteZoneCL" type="number" min="1" max="10" value="5" style="width:44px;padding:3px 6px;border-radius:6px;border:1px solid rgba(96,165,250,0.3);background:rgba(96,165,250,0.1);color:var(--accent);font-size:12px;text-align:center;"></label>
+            <label style="display:flex;align-items:center;gap:5px;color:#fde047;">🟡 Euro places <input id="monteZoneEuro" type="number" min="0" max="10" value="2" style="width:44px;padding:3px 6px;border-radius:6px;border:1px solid rgba(251,191,36,0.3);background:rgba(251,191,36,0.08);color:#fde047;font-size:12px;text-align:center;"></label>
+            <label style="display:flex;align-items:center;gap:5px;color:#fca5a5;">🔴 Relegation places <input id="monteZoneRel" type="number" min="1" max="6" value="3" style="width:44px;padding:3px 6px;border-radius:6px;border:1px solid rgba(248,113,113,0.3);background:rgba(248,113,113,0.08);color:#fca5a5;font-size:12px;text-align:center;"></label>
+            <span style="color:var(--muted);font-size:11px;">EPL 2024/25: CL=5, Euro=2, Rel=3</span>
+          </div>
+          <div class="monte-progress hidden" id="monteProgressWrap">
+            <div class="monte-progress-fill" id="monteProgressFill" style="width:0%"></div>
+          </div>
+          <div class="monte-status" id="monteStatus">Load a fixtures CSV then click Run simulation.</div>
+          <div id="monteResults" class="hidden" style="margin-top:14px;overflow-x:auto;"></div>
+        </div>
+      </div>
+
+      <!-- League context + Notes -->
+      <div class="double-grid" style="margin-top:18px;">
+        <div class="table-wrap">
+          <div class="card-title">League context</div>
+          <div class="card-sub">Averages across the whole uploaded dataset.</div>
+          <table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody id="leagueBody"></tbody></table>
+        </div>
+        <div class="notes-box">
+          Still a simple model — not betting advice. Weighted mode leans on recent matches, Dixon-Coles tweaks low-score probabilities. Goal timing data from SoccerStats.com (auto-fetched). Fixture difficulty based on final league position of opponents. United bias toggle: morale, delusion, or both.
+        </div>
+      </div>
+
+      </div><!-- end subPanel_tables -->
 
       </div><!-- end #mainPanelAnalysis -->
 
@@ -2625,6 +2552,13 @@ function seasonFromDate(v){
   if(!(mo>=1&&mo<=12))return null;
   return mo>=7?y:y-1;
 }
+// Match date as YYYY-MM-DD from Football-Data (DD/MM/YYYY or DD/MM/YY) or CGM (YYYY-MM-DD…).
+function isoFromDate(v){
+  const t=String(v??"").trim();let r;
+  if((r=/^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t)))return`${r[1]}-${r[2].padStart(2,"0")}-${r[3].padStart(2,"0")}`;
+  if((r=/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/.exec(t))){let y=+r[3];if(y<100)y+=2000;return`${y}-${r[2].padStart(2,"0")}-${r[1].padStart(2,"0")}`;}
+  return null;
+}
 function parseCSV(text){
   const clean=text.replace(/^\uFEFF/,"").trim();
   if(!clean)throw new Error("CSV is empty.");
@@ -2652,6 +2586,7 @@ function parseCSV(text){
       homeRed:toNum(raw[mapping.homeRed]),awayRed:toNum(raw[mapping.awayRed]),
       referee:mapping.referee?String(raw[mapping.referee]??"").trim():"",
       season:mapping.date?seasonFromDate(raw[mapping.date]):null,
+      date:mapping.date?isoFromDate(raw[mapping.date]):null,
       homeGoalMinutes:mapping.homeGoalMinutes?parseGoalMinutes(raw[mapping.homeGoalMinutes]):null,
       awayGoalMinutes:mapping.awayGoalMinutes?parseGoalMinutes(raw[mapping.awayGoalMinutes]):null
     };
@@ -3372,10 +3307,17 @@ function renderPositionChart(homeTeam,awayTeam,totalTeams){
 }
 
 // ── H2H ──────────────────────────────────────────────────────────────
-function getHeadToHead(homeTeam,awayTeam){
-  const combined=histRows.length?[...allRows,...histRows]:allRows;
-  const seen=new Set();
-  return combined.filter(r=>{if(!((r.homeTeam===homeTeam&&r.awayTeam===awayTeam)||(r.homeTeam===awayTeam&&r.awayTeam===homeTeam)))return false;const key=`${r.homeTeam}|${r.awayTeam}|${r.homeGoals}|${r.awayGoals}`;if(seen.has(key))return false;seen.add(key);return true;}).slice(-10).reverse();
+// v25: sorted newest first by date (it used to take the last 10 in file order, so this season's
+// meetings could drop off), and two meetings only count as the same game if the date matches as
+// well as the score (two 1-0s in different seasons used to collapse into one). Rows without a date
+// keep the old order, with this season's file treated as the most recent.
+function getHeadToHead(homeTeam,awayTeam,limit=10){
+  const isPair=r=>(r.homeTeam===homeTeam&&r.awayTeam===awayTeam)||(r.homeTeam===awayTeam&&r.awayTeam===homeTeam);
+  const tagged=[...allRows.map((r,i)=>({r,ord:1e6+i})),...histRows.map((r,i)=>({r,ord:i}))].filter(x=>isPair(x.r));
+  const seen=new Set(),out=[];
+  tagged.forEach(({r,ord})=>{const key=`${r.homeTeam}|${r.awayTeam}|${r.homeGoals}|${r.awayGoals}|${r.date||"?"+r.season}`;if(seen.has(key))return;seen.add(key);out.push({r,ord});});
+  out.sort((a,b)=>(a.r.date&&b.r.date)?b.r.date.localeCompare(a.r.date):(b.r.date?1:0)-(a.r.date?1:0)||b.ord-a.ord);
+  return out.slice(0,limit).map(x=>x.r);
 }
 
 
@@ -4261,13 +4203,7 @@ function renderBothHalves(homeTeam,awayTeam){
 
 // ── H2H visual render ─────────────────────────────────────────────────
 function renderH2hVisual(homeTeam,awayTeam){
-  const combined=histRows.length?[...allRows,...histRows]:allRows;
-  const seen=new Set();
-  const h2h=combined.filter(r=>{
-    if(!((r.homeTeam===homeTeam&&r.awayTeam===awayTeam)||(r.homeTeam===awayTeam&&r.awayTeam===homeTeam)))return false;
-    const key=`${r.homeTeam}|${r.awayTeam}|${r.homeGoals}|${r.awayGoals}`;
-    if(seen.has(key))return false;seen.add(key);return true;
-  }).slice(-20).reverse();
+  const h2h=getHeadToHead(homeTeam,awayTeam,20);   // newest first, by date
 
   document.getElementById("h2hHistBadge").classList.toggle("hidden",!histRows.length);
 
@@ -4375,12 +4311,14 @@ function renderH2hVisual(homeTeam,awayTeam){
   // Recent meetings table
   const recent=h2h.slice(0,5);
   html+=`<div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;margin-top:12px;margin-bottom:6px;">Recent meetings</div>
-  <table class="h2h-recent-table"><thead><tr><th>Fixture</th><th>Score</th><th>HT</th><th>Winner</th></tr></thead><tbody>`;
+  <table class="h2h-recent-table"><thead><tr><th>Date</th><th>Fixture</th><th>Score</th><th>HT</th><th>Winner</th></tr></thead><tbody>`;
   recent.forEach(m=>{
     const w=m.homeGoals>m.awayGoals?m.homeTeam:m.awayGoals>m.homeGoals?m.awayTeam:"Draw";
     const wCol=w===homeTeam?"color:var(--col-home)":w===awayTeam?"color:var(--col-away)":"color:var(--muted)";
     const ht=m.htHomeGoals!==null?`${m.htHomeGoals}-${m.htAwayGoals}`:"—";
-    html+=`<tr><td>${esc(m.homeTeam)} vs ${esc(m.awayTeam)}</td><td><strong>${m.homeGoals}-${m.awayGoals}</strong></td><td>${ht}</td><td style="${wCol};font-weight:700;">${esc(w)}</td></tr>`;
+    const dt=m.date?new Date(m.date+"T12:00:00Z").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}):"—";
+    const sea=m.season!=null?`${m.season}/${String((m.season+1)%100).padStart(2,"0")}`:"";
+    html+=`<tr><td style="white-space:nowrap;">${dt}${sea?`<div style="font-size:10px;color:var(--muted);">${sea}</div>`:""}</td><td>${esc(m.homeTeam)} vs ${esc(m.awayTeam)}</td><td><strong>${m.homeGoals}-${m.awayGoals}</strong></td><td>${ht}</td><td style="${wCol};font-weight:700;">${esc(w)}</td></tr>`;
   });
   html+=`</tbody></table>`;
   wrap.innerHTML=html;
@@ -6374,6 +6312,18 @@ function renderRunin(homeTeam,awayTeam){
 window.addEventListener("resize",()=>{if(allRows.length&&homeTeamSelect.value&&awayTeamSelect.value&&homeTeamSelect.value!==awayTeamSelect.value)renderPositionChart(homeTeamSelect.value,awayTeamSelect.value,buildLeagueTables(allRows).overall.length);});
 
 // ── MAIN TAB SWITCHER ─────────────────────────────────────────────────
+// v25: the Analysis page is split into sub-tabs. Panels only moved, so every calculation still reads
+// the same data; switching tabs just shows a different group. The position chart sizes itself to
+// its box, so it is redrawn (via the existing resize handler) when its tab opens.
+const SUB_TAB_PREF="fff_sub_tab";
+function switchSubTab(id){
+  if(!document.getElementById("subPanel_"+id))id="preview";
+  document.querySelectorAll(".sub-tab-btn").forEach(b=>{const on=b.dataset.sub===id;b.classList.toggle("active",on);b.setAttribute("aria-selected",on);});
+  document.querySelectorAll(".sub-tab-panel").forEach(p=>p.classList.toggle("active",p.id==="subPanel_"+id));
+  try{localStorage.setItem(SUB_TAB_PREF,id);}catch(e){}
+  window.dispatchEvent(new Event("resize"));
+}
+document.addEventListener("DOMContentLoaded",()=>{let t="preview";try{t=localStorage.getItem(SUB_TAB_PREF)||"preview";}catch(e){}switchSubTab(t);});
 function switchMainTab(tab){
   const panels = {analysis:"mainPanelAnalysis", hub:"mainPanelHub", history:"mainPanelHistory"};
   const buttons = {analysis:"mainTabAnalysis", hub:"mainTabHub", history:"mainTabHistory"};
@@ -8729,20 +8679,6 @@ function statzParsePaste(){
   const parsed=parseStatzXg(raw);
   if(!parsed)return statzFail("Couldn't find the xG table in that. Make sure it's the page source (Ctrl+U) of a statz.ai …/xg page.");
   ta.value="";statzLoad(parsed,"pasted");
-}
-async function statzFetch(){
-  const slug=statzLinkUpdate(),key=fxStore.get(FX_KEY_STORAGE),btn=document.getElementById("statzFetchBtn");
-  if(!key)return statzFail("No corsproxy key saved yet. Add it with 🔑 in the fixtures box, or use the paste box.");
-  btn.disabled=true;const st=document.getElementById("xgvaStatus");if(st){st.textContent="Fetching from statz.ai…";st.style.color="var(--muted)";}
-  try{
-    const url="https://statz.ai/competitions/"+slug+"/xg";
-    const res=await fetch("https://corsproxy.io/?key="+encodeURIComponent(key)+"&url="+encodeURIComponent(url));
-    if(!res.ok)throw new Error(res.status===404?`statz.ai has no page called "${slug}"`:`HTTP ${res.status}`);
-    const parsed=parseStatzXg(await res.text());
-    if(!parsed)throw new Error("the page came back but had no xG table in it");
-    statzLoad(parsed,"fetched");
-  }catch(e){statzFail(`Couldn't fetch it (${e.message}). Use the paste box instead.`);}
-  finally{btn.disabled=false;}
 }
 
 // Helper — loose team name match for highlighting (handles "Man Utd" vs "Manchester United" etc)
