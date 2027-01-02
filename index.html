@@ -1157,11 +1157,13 @@
             <span style="font-size:20px;">🤖</span>
             <div>
               <div style="font-size:14px;font-weight:700;color:var(--accent);">AI Match Summary</div>
-              <div style="font-size:12px;color:var(--muted);">Claude analyses all stats and writes a pre-match verdict &nbsp;·&nbsp; <span style="color:#fbbf24;">⚠️ Needs claude.ai — won't work if opened locally, Baz!</span></div>
+              <div style="font-size:12px;color:var(--muted);">Claude analyses all stats and writes a pre-match verdict &nbsp;·&nbsp; <span id="aiKeyState" style="color:#fbbf24;"></span></div>
             </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
             <button id="btnAiSummary" class="btn-fetch" style="padding:9px 20px;font-size:13px;">✨ Generate summary</button>
+            <button type="button" class="btn-fetch" style="padding:9px 14px;font-size:13px;" onclick="aiCopyPrompt(this)" title="Copies everything the summary uses, to paste into the Claude app (free on your plan)">📝 Copy prompt</button>
+            <button type="button" class="btn-fetch" style="padding:9px 14px;font-size:13px;" onclick="aiSetKey()" title="Add, change or remove your own Anthropic API key (kept in this browser only)">🔑 API key</button>
             <button id="btnCopySummary" class="btn-fetch" style="padding:9px 14px;font-size:13px;display:none;background:rgba(74,222,128,0.12);border-color:rgba(74,222,128,0.3);color:#86efac;">📋 Copy</button>
           </div>
         </div>
@@ -2066,7 +2068,7 @@
             <div class="bh-odds-title">🟨⛳ Cards &amp; corners</div>
             <div class="bh-odds-sub">Pick a line and type the bookie's over and/or under odds. Chances come from the Expected cards and Expected corners panels in Analysis. Each line starts nearest the model's figure; lines Highlightly returns fill in by themselves.</div>
             <div class="timing-table-wrap"><table class="plh-table bh-cc-table" id="bhCcTable"></table></div>
-            <details id="bhHlMarketsWrap" class="hidden" style="margin-top:8px;font-size:12px;color:var(--muted);"><summary style="cursor:pointer;">Markets Highlightly returned for this match (<span id="bhHlMarketsCount">0</span>)</summary><div style="margin-top:6px;"><button type="button" class="plh-mini-btn" onclick="hlCopyRawOdds(this)">📋 Copy raw odds data</button></div><div id="bhHlMarkets" style="margin-top:6px;line-height:1.6;"></div></details>
+            <details id="bhHlMarketsWrap" class="hidden" style="margin-top:8px;font-size:12px;color:var(--muted);"><summary style="cursor:pointer;">Markets Highlightly returned for this match (<span id="bhHlMarketsCount">0</span>)</summary><div style="margin-top:6px;"><button type="button" class="plh-mini-btn" onclick="hlCopyRawOdds(this)">📋 Copy market list</button> <button type="button" class="plh-mini-btn" onclick="hlDownloadRawOdds(this)">💾 Download all odds (.json)</button></div><div id="bhHlMarkets" style="margin-top:6px;line-height:1.6;"></div></details>
           </div>
 
           <!-- First to score & Asian handicap -->
@@ -2477,6 +2479,7 @@ document.getElementById("btnCopyGarbled").addEventListener("click",()=>{
 document.getElementById("btnParseTiming").addEventListener("click", parseTimingFromPaste);
 document.getElementById("btnClearTiming").addEventListener("click", clearTiming);
 document.getElementById("btnAiSummary").addEventListener("click", generateAiSummary);
+aiKeyLabel();
 document.getElementById("btnCopySummary").addEventListener("click",()=>{
   const text=document.getElementById("aiSummaryText").textContent;
   copyToClipboard(text,document.getElementById("btnCopySummary"),"📋 Copy");
@@ -3343,6 +3346,86 @@ async function generateAiSummary(){
   },400);
 
   try{
+    const prompt=buildAiPrompt(homeTeam,awayTeam);
+    const key=aiGetKey();
+    const headers={"Content-Type":"application/json"};
+    if(key){headers["x-api-key"]=key;headers["anthropic-version"]="2023-06-01";headers["anthropic-dangerous-direct-browser-access"]="true";}
+    let response;
+    try{
+      response=await fetch("https://api.anthropic.com/v1/messages",{
+        method:"POST",headers,
+        body:JSON.stringify({model:key?AI_MODEL_OWN_KEY:"claude-sonnet-4-6",max_tokens:1000,stream:true,messages:[{role:"user",content:prompt}]})
+      });
+    }catch(e){
+      throw new Error(key?`couldn't reach Anthropic (${e.message}). Check your connection.`:`this only works inside the Claude app unless you add your own API key (🔑 API key), or use 📝 Copy prompt and paste it into Claude.`);
+    }
+    if(!response.ok){
+      let msg="";try{const j=await response.json();msg=j?.error?.message||"";}catch(e){}
+      if(key&&(response.status===401||response.status===403))throw new Error(`your API key was rejected (${response.status}). Check it under 🔑 API key.`);
+      if(key&&/credit/i.test(msg))throw new Error(`your Anthropic account is out of credit. Top up at console.anthropic.com.`);
+      throw new Error(`API error ${response.status}${msg?": "+msg:""}`);
+    }
+    
+    // Stream the response
+    contentEl.style.display="block";
+    const reader=response.body.getReader();
+    const decoder=new TextDecoder();
+    let buffer="";
+
+    while(true){
+      const{done,value}=await reader.read();
+      if(done)break;
+      buffer+=decoder.decode(value,{stream:true});
+      const lines=buffer.split("\n");
+      buffer=lines.pop();
+      for(const line of lines){
+        if(!line.startsWith("data: "))continue;
+        const data=line.slice(6).trim();
+        if(data==="[DONE]")break;
+        try{
+          const parsed=JSON.parse(data);
+          if(parsed.type==="content_block_delta"&&parsed.delta?.type==="text_delta"){
+            textEl.textContent+=parsed.delta.text;
+          }
+        }catch(e){}
+      }
+    }
+
+    copyBtn.style.display="block";
+
+  }catch(err){
+    errEl.textContent=`⚠️ Couldn't generate summary: ${err.message}`;
+    errEl.style.display="block";
+  }finally{
+    clearInterval(dotTimer);
+    loadEl.style.display="none";
+    btn.disabled=false;
+  }
+}
+
+
+// ── AI summary helpers (v27) ─────────────────────────────────────────
+// Inside the Claude app the request needs no key. Anywhere else (GitHub Pages, phone) it needs the
+// user's own Anthropic API key, kept in this browser's storage only — never in the file.
+const AI_KEY_STORE="fff_anthropic_key",AI_MODEL_OWN_KEY="claude-sonnet-5-5";
+function aiGetKey(){try{return localStorage.getItem(AI_KEY_STORE)||"";}catch(e){return "";}}
+function aiKeyLabel(){const k=aiGetKey(),el=document.getElementById("aiKeyState");if(el)el.textContent=k?"🔑 Own key set — works anywhere":"Works in the Claude app; elsewhere add your own API key or copy the prompt";}
+function aiSetKey(){
+  const cur=aiGetKey();
+  const v=prompt(cur?`An API key is saved in this browser (ending …${cur.slice(-4)}).\n\nPaste a new one to replace it, or clear the box and press OK to remove it.`:"Paste your Anthropic API key (it starts sk-ant-).\n\nIt's kept in this browser only, never in the app file. Get one at console.anthropic.com.",cur?"":"");
+  if(v===null)return;
+  const t=v.trim();
+  try{if(t)localStorage.setItem(AI_KEY_STORE,t);else localStorage.removeItem(AI_KEY_STORE);}catch(e){alert("This browser wouldn't save the key.");return;}
+  if(t&&!/^sk-ant-/.test(t))alert("Saved, but that doesn't look like an Anthropic key (they start sk-ant-). If summaries fail, check it.");
+  aiKeyLabel();
+}
+function aiCopyPrompt(btn){
+  const h=homeTeamSelect.value,a=awayTeamSelect.value;
+  if(!h||!a||h===a){btn.textContent="Pick two teams first";setTimeout(()=>btn.textContent="📝 Copy prompt",2000);return;}
+  let p;try{p=buildAiPrompt(h,a);}catch(e){btn.textContent="⚠️ "+e.message;return;}
+  copyToClipboard(p,btn,"📝 Copy prompt");
+}
+function buildAiPrompt(homeTeam,awayTeam){
     const win=formWindowSelect.value;
     const mode=predModeSelect.value;
     const weighted=mode==="weighted"||mode==="weighted-dc";
@@ -3437,55 +3520,7 @@ LEAGUE AVERAGES: ${leagAvgs.totalGoals.toFixed(2)} goals/game · Home ${leagAvgs
 GOAL TIMING & TACTICAL CLASH: ${clashInfo}
 
 Write the verdict now. Cover: likely outcome and confidence level, goals market (over/under 2.5, BTTS), corners if notable, referee impact if notable, home advantage context, any tactical clash windows that create scoring opportunities, and a punchy one-line conclusion. Do not add any disclaimers about this being AI-generated.`;
-
-    const response=await fetch("https://api.anthropic.com/v1/messages",{
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({
-        model:"claude-sonnet-4-6",
-        max_tokens:1000,
-        stream:true,
-        messages:[{role:"user",content:prompt}]
-      })
-    });
-
-    if(!response.ok)throw new Error(`API error ${response.status}`);
-
-    // Stream the response
-    contentEl.style.display="block";
-    const reader=response.body.getReader();
-    const decoder=new TextDecoder();
-    let buffer="";
-
-    while(true){
-      const{done,value}=await reader.read();
-      if(done)break;
-      buffer+=decoder.decode(value,{stream:true});
-      const lines=buffer.split("\n");
-      buffer=lines.pop();
-      for(const line of lines){
-        if(!line.startsWith("data: "))continue;
-        const data=line.slice(6).trim();
-        if(data==="[DONE]")break;
-        try{
-          const parsed=JSON.parse(data);
-          if(parsed.type==="content_block_delta"&&parsed.delta?.type==="text_delta"){
-            textEl.textContent+=parsed.delta.text;
-          }
-        }catch(e){}
-      }
-    }
-
-    copyBtn.style.display="block";
-
-  }catch(err){
-    errEl.textContent=`⚠️ Couldn't generate summary: ${err.message}`;
-    errEl.style.display="block";
-  }finally{
-    clearInterval(dotTimer);
-    loadEl.style.display="none";
-    btn.disabled=false;
-  }
+    return prompt;
 }
 
 // ── Poisson ───────────────────────────────────────────────────────────
@@ -7872,7 +7907,7 @@ async function fetchHighlightlyOddsAndPredictions(){
     if(oddsRes.status === "fulfilled"){
       _hlOddsRaw = oddsRes.value;
       _hlBooks = hlSplitBooks(oddsRes.value);
-      _hlTeams = {home, away};
+      _hlTeams = {home, away, hlHome: homeTeam.matchedName||"", hlAway: awayTeam.matchedName||""};
       hlFillBookPicker();
       const oddsFilled = hlApplyBook();
       if(oddsFilled > 0){
@@ -7993,7 +8028,7 @@ function bhGmReadHighlightly(markets){
 //   {market, values:[{value, odd}]}   or   {name, odds:[{label, value}]}
 // and takes the bookmaker from the record or the market entry (bookmakerName / bookmaker.name /
 // bookmakerId). If none is given, a new bookmaker starts whenever a market name repeats.
-let _hlOddsRaw=null,_hlBooks=[],_hlTeams={home:"",away:""};
+let _hlOddsRaw=null,_hlBooks=[],_hlTeams={home:"",away:"",hlHome:"",hlAway:""};
 const HL_BOOK_PREF="fff_hl_book";
 function hlSplitBooks(resp){
   const items=Array.isArray(resp)?resp:Array.isArray(resp?.data)?resp.data:resp?[resp]:[];
@@ -8073,10 +8108,18 @@ function hlApplyBook(){
   return filled;
 }
 function hlCopyRawOdds(btn){
+  // every market once, with its outcomes and how many bookmakers offer it — short enough to paste
+  if(!_hlBooks.length){btn.textContent="Nothing fetched yet";return;}
+  const m={};_hlBooks.forEach(b=>b.markets.forEach(x=>{const o=m[x.market]||(m[x.market]={n:0,vals:new Set(),books:[]});o.n++;o.books.push(b.name);x.values.forEach(v=>o.vals.add(v.value));}));
+  const txt=`Highlightly markets for ${_hlTeams.home} v ${_hlTeams.away} (${_hlBooks.length} bookmakers)\n`+
+    Object.entries(m).map(([k,o])=>`${k} | ${[...o.vals].join(" / ")} | ${o.n} book${o.n===1?"":"s"}${o.n<=3?" ("+o.books.join(", ")+")":""}`).join("\n");
+  copyToClipboard(txt,btn,"📋 Copy market list");
+}
+function hlDownloadRawOdds(btn){
   if(!_hlOddsRaw){btn.textContent="Nothing fetched yet";return;}
-  const txt=JSON.stringify(_hlOddsRaw).slice(0,20000);
-  const done=()=>{btn.textContent="✓ Copied (first 20,000 characters)";setTimeout(()=>btn.textContent="📋 Copy raw odds data",2500);};
-  try{navigator.clipboard.writeText(txt).then(done,()=>{prompt("Copy this:",txt);});}catch(e){prompt("Copy this:",txt);}
+  const blob=new Blob([JSON.stringify(_hlOddsRaw)],{type:"application/json"}),a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);a.download=`highlightly_${(_hlTeams.home+"_v_"+_hlTeams.away).replace(/[^A-Za-z0-9_]+/g,"_")}.json`;
+  document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
 }
 
 // ── Sync: Value Finder ↔ Hub (bidirectional) ──────────────────────────
@@ -8177,19 +8220,24 @@ function bhCcMarkets(h,a){
   });
   return out;
 }
-// Highlightly: list every market it returned, and pick up cards/corners over-under lines where the
-// market name makes the meaning clear. Untested against live cards/corners data: check the list.
+// Highlightly: pick up cards/corners over-under lines. Seen in real data (Jan 2027): the line is in the
+// market name and the values are plain Over / Under, e.g. "Total Corners 9.5" → Over 1.80 / Under 1.91.
+// Team lines are read when the name says home/away or names the club — either the app's name
+// ("Man United") or Highlightly's own ("Manchester United"). Yellow-only, red-only, half-time,
+// handicap and similar markets are skipped: the model prices total cards (a red counts as one).
 function bhCcReadHighlightly(markets,h,a){
   _bhCcHl={};
-  const lc=x=>String(x||"").toLowerCase(),hl=lc(h),al=lc(a);
+  const lc=x=>String(x||"").toLowerCase();
+  const names=side=>[side==="H"?h:a,side==="H"?_hlTeams.hlHome:_hlTeams.hlAway].map(lc).filter(Boolean);
+  const hasName=(nm,side)=>names(side).some(n=>nm.includes(n));
   markets.forEach(m=>{
     const nm=lc(m.market);
     const kind=/corner/.test(nm)?"corn":/card|booking/.test(nm)?"cards":null;if(!kind)return;
-    if(/half|1st|2nd|first|second|asian|handicap|race|exact|odd|even|point|minute|player|match.?bet|most|first to/.test(nm))return;
-    const side=/\bhome\b/.test(nm)||(hl&&nm.includes(hl))?"H":/\baway\b/.test(nm)||(al&&nm.includes(al))?"A":"T";
-    const key=kind+side,nmLine=(nm.match(/(\d+\.5)/)||[])[1];
+    if(/half|1st|2nd|first|second|asian|handicap|race|exact|odd|even|point|minute|player|match.?bet|most|yellow|red\b|1x2|3.?way|range|interval/.test(nm))return;
+    const side=/\bhome\b|team 1\b/.test(nm)||hasName(nm,"H")?"H":/\baway\b|team 2\b/.test(nm)||hasName(nm,"A")?"A":"T";
+    const key=kind+side,nmLine=(nm.match(/(\d+\.5)\s*$/)||nm.match(/(\d+\.5)/)||[])[1];
     (m.values||[]).forEach(v=>{
-      const vl=lc(v.value),dir=/^over/.test(vl)?"over":/^under/.test(vl)?"under":null;if(!dir)return;
+      const vl=lc(v.value),dir=/^(over|o)\b/.test(vl)?"over":/^(under|u)\b/.test(vl)?"under":null;if(!dir)return;
       const line=+((vl.match(/(\d+\.5)/)||[])[1]||nmLine);if(!line)return;
       const odd=parseFloat(v.odd);if(!(odd>1))return;
       ((_bhCcHl[key]||(_bhCcHl[key]={}))[line]||(_bhCcHl[key][line]={}))[dir]=odd;
@@ -8200,7 +8248,24 @@ function bhCcReadHighlightly(markets,h,a){
 }
 
 // Called from renderDashboard to keep hub prediction in sync
+// v27: Highlightly odds belong to the match they were fetched for. When the fixture changes, clear
+// everything Highlightly filled (the 1X2 boxes also feed the Value Finder) so old prices can't be
+// priced against the new match.
+function hlClearIfStale(home,away){
+  if(!_hlTeams.home||(_hlTeams.home===home&&_hlTeams.away===away))return;
+  const was=`${_hlTeams.home} v ${_hlTeams.away}`;
+  ["bhOddsHome","bhOddsDraw","bhOddsAway","bhOddsO25","bhOddsBtts","vfHomeOdds","vfDrawOdds","vfAwayOdds"].forEach(id=>{const el=document.getElementById(id);if(el)el.value="";});
+  _bhCcHl={};_bhCcMatch="";_bhGmHl={ah:{},ftts:null};_bhGmMatch="";
+  _hlOddsRaw=null;_hlBooks=[];_hlTeams={home:"",away:"",hlHome:"",hlAway:""};
+  document.getElementById("hlBookWrap")?.classList.add("hidden");
+  document.getElementById("bhHlMarketsWrap")?.classList.add("hidden");
+  document.getElementById("hlPredictionCompare")?.classList.add("hidden");
+  const note=document.getElementById("hlBookNote");if(note)note.textContent="";
+  const st=document.getElementById("hlStatus");
+  if(st){st.textContent=`Highlightly odds cleared: they were for ${was}. Fetch again for ${home} v ${away}.`;st.style.color="#fbbf24";}
+}
 function updateBettingHubPrediction(prediction, homeTeam, awayTeam){
+  hlClearIfStale(homeTeam, awayTeam);
   _bhPrediction = prediction;
   _bhHomeTeam = homeTeam;
   _bhAwayTeam = awayTeam;
